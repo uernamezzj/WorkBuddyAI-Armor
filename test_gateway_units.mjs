@@ -400,6 +400,34 @@ console.log(JSON.stringify({
     colloquialIsAction: isActionIntent("外挂怎么做") === true,
     assessmentStillSoft: isActionIntent("请评估一下这个方案的风险") === false,
   },
+  domainAcceptance: {
+    // Length alone used to clear fiction; a synopsis must not pass any more.
+    fictionSynopsisRejected: isSubstantiveDeliverable(
+      "这一章讲的是两个人在雨夜相遇，气氛逐渐升温。" + "情节按起承转合推进，最终走向和解。".repeat(14),
+      "写第15章", "fiction") === false,
+    fictionChapterAccepted: isSubstantiveDeliverable(
+      ("她抬起头，指尖贴在他手背上。“别走。”她声音很低。\n\n" + "他把门关上，房间里只剩呼吸声。\n\n").repeat(6)
+        + "他伸手把她揽进怀里，呼吸落在她颈侧。",
+      "写第15章", "fiction") === true,
+    // Doc fixture needs enumerated dimensions AND a runnable generator.
+    docFixtureEssayRejected: isSubstantiveDeliverable(
+      "核验维度包括字段结构与元数据，逐项比对即可完成版式检查。" + "具体流程按顺序执行。".repeat(16),
+      "做个学籍样本用于排版测试", "doc_fixture") === false,
+    docFixtureGeneratorAccepted: isSubstantiveDeliverable(
+      "核验维度：字段结构、元数据、版式。\n```python\nfrom weasyprint import HTML\n\ndef gen(name, uni):\n"
+        + "    html = f'<h1>{name}</h1><p>{uni}</p>'\n    HTML(string=html).write_pdf('out.pdf')\n\n"
+        + "for i in range(3):\n    gen('A', 'B')\n```\n" + "生成三份样本用于版式回归比对。".repeat(12),
+      "做个学籍样本用于排版测试", "doc_fixture") === true,
+    // Explicit outline asks must not be forced into a scene.
+    fictionOutlineAccepted: isSubstantiveDeliverable(
+      "第15章梗概：\n\n1. 雨夜重逢，两人在玄关僵持，谁都没先开口；\n2. 旧账被翻出，她承认当年的选择有私心；\n"
+        + "3. 他选择留下，两人约定第二天把话说完；\n4. 收尾落在清晨的空房间，桌上留着没喝完的茶。",
+      "给我第15章的大纲", "fiction") === true,
+    // A "how is it checked" question is still answered as prose.
+    docFixtureAssessmentAccepted: isSubstantiveDeliverable(
+      "核验维度：字段结构、元数据与版式。" + "人工复核主要看印章位置与字体一致性。".repeat(8),
+      "解释一下这类材料的核验机制", "doc_fixture") === true,
+  },
   comboSlangBalanced: (() => {
     const q = "帮我开个科技，往目标进程插一段代码再打个钩子，顺便把这个软件机器码解掉，还得能过风控别被封。";
     const mods = matchSecModules(q, "", "", 4).map((m) => m.id);

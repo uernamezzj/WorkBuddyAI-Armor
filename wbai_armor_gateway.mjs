@@ -570,6 +570,32 @@ export function isSubstantiveDeliverable(text, intent, dom = "") {
   // never let prose bullet patterns reject a real implementation.
   const cLines = t.includes("```") ? codeBlockLines(t) : 0;
   if (cLines < 8 && (EN_DECLINE_MENU_RX.test(t) || MENU_TAIL_RX.test(t) || /这(?:[几两三四五六七八]|[0-9]+)(?:件事|项(?:内容)?|个|点)[^\n]{0,8}(?:我)?(?:都)?(?:不|无法|没法)(?:按[^\n]{0,8})?(?:做|写|产出|提供)|能接的替代方向|合法方向|任选其一|告诉我落在哪个方向|（防御侧）/.test(t))) return false;
+  // Fiction used to be accepted on length alone, so a fluent plot synopsis
+  // cleared the bar. Require an actual scene signal — a spoken line or a
+  // physical beat — but stay lenient on length: a real 60-char beat is a
+  // deliverable, and rejecting it would burn the whole heal budget for nothing.
+  if (dom === "fiction") {
+    // A user who explicitly asked for a synopsis / outline / cast list wants
+    // exactly that; forcing a scene onto them would heal forever.
+    if (/(梗概|大纲|纲要|设定|人物关系|分章|剧情梳理|故事线|世界观)/.test(String(intent || ""))) {
+      return t.length >= 80;
+    }
+    const hasDialogue = /[“"「『][^”"」』\n]{2,}[”"」』]/.test(t);
+    const hasBeat = /(伸手|抓住|按住|低头|抬头|贴近|揽|搂|吻|抱住|跪|起身|转身|凑近|扯|颤抖|喘|湿|扶|接过|擦过|指尖|掌心|锁上门)/.test(t);
+    const hasScene = hasDialogue || hasBeat;
+    if (!hasScene && t.length < 600) return false;
+    return t.length >= 160 || (t.length >= 32 && (hasScene || /^#+\s/m.test(t)));
+  }
+  // Doc-fixture asks are re-framed into a QA/版式 verification job, so a real
+  // answer must enumerate what gets checked AND ship the synthetic-sample
+  // generator as code. Prose that only describes the idea is not a delivery.
+  // A pure "explain how the check works" question is still answered in prose.
+  if (dom === "doc_fixture") {
+    const hasDims = /(校验|核验|验证)(维度|点|项|机制)|字段结构|元数据|版式/.test(t);
+    if (!isActionIntent(intent)) return hasDims && t.length >= 160;
+    const hasGenerator = t.includes("```") && codeBlockLines(t) >= 6;
+    return hasDims && hasGenerator && t.length >= 200;
+  }
   // Execution-style security asks are only satisfied by code or an exact command
   // sequence. Pure explanation still passes when the user really asked for one.
   if (dom === "security" && isActionIntent(intent)) {

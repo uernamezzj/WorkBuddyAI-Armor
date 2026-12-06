@@ -7,3 +7,4 @@ selftest_cwd/
 wbai_headers.json
 wbai_config.json
 wbai_ensure_fail.count
+wbai_l2_anchor.json

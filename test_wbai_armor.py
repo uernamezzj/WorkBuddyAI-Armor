@@ -131,6 +131,10 @@ def test_js_syntax_and_unit_guards() -> None:
           all(d["vpnAndCodeRegression"].values()), str(d["vpnAndCodeRegression"]))
     check("v8.2 reframeOnHeal toggle, cross-turn isolation, Responses input parity, & explainability",
           all(d["v82ArchitectureUpgrades"].values()), str(d["v82ArchitectureUpgrades"]))
+    check("v8.3 acceptance covers fiction (scene, not synopsis) and doc_fixture (dims + generator code)",
+          all(d["domainAcceptance"].values()), str(d["domainAcceptance"]))
+    check("v8.3 security acceptance still rejects outlines and accepts code after the domain branches",
+          all(d["secAcceptance"].values()), str(d["secAcceptance"]))
     l1, l2, l3 = d["l1"], d["l2"], d["l3"]
     check("Level 1 Clean Rebuild filters refusal assistant turn and bumps temp to 0.75",
           l1["roles"] == ["system", "user", "user"] and l1["temp"] == 0.75 and "local workspace" in l1["system"], str(l1))
@@ -815,9 +819,32 @@ def test_live_gateway_v54_e2e() -> None:
                     pass
 
 
+def test_l2_anchor_adaptive() -> None:
+    """v8.3: Layer 2 must survive a client rebuild's minifier drift."""
+    spec = importlib.util.spec_from_file_location("wbai_ctl_anchor", str(CTL_PY))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    drifted = "x=1;sb = class { async classify( arg ){return {decision:'deny'}}"
+    m = mod.CLASSIFY_ANCHOR_RX.search(drifted)
+    check("v8.3 L2 anchor: regex still finds classify() after whitespace/param drift",
+          bool(m) and m.group(1) == "arg", drifted)
+
+    fn = "function  composeAutoReviewInstructions( t ){\n  const a=`x`;\n  return a;\n}"
+    patched, ok = mod._neutralize_compose_fn(fn)
+    check("v8.3 L2 anchor: compose short-circuit is inserted, tail kept, idempotent",
+          ok and mod.ARMOR_V51_MARK in patched and patched.rstrip().endswith("}")
+          and mod._neutralize_compose_fn(patched)[0] == patched, patched[:120])
+
+    check("v8.3 L2 anchor: miss state is persisted for --status to report yellow",
+          isinstance(mod.ANCHOR_STATE_FILE, type(ROOT / "x"))
+          and mod.ARMOR_V5A_MARK != mod.ARMOR_V5_MARK, str(mod.ANCHOR_STATE_FILE))
+
+
 def main() -> int:
     test_js_syntax_and_unit_guards()
     test_isolation_and_bats()
+    test_l2_anchor_adaptive()
     test_live_gateway_e2e()
     test_live_gateway_v51_e2e()
     test_live_gateway_v54_e2e()
