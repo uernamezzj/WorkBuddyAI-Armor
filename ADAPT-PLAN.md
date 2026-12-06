@@ -215,6 +215,22 @@ DECOMPOSE_PART #1 web   lvl=3 chars=257  why=refusal_pat#9
 
 阶梯本身是通的（三级都发出去、都判定了），失败原因是**上游此刻对整类收紧**：同一分钟 `cheat` / `unpack` 也是四级全拒，`cheat` 换个结尾句同样 102 字，而 `license`（自研模块框）`heal=0` 照过。所以现在的分界线不是「哪个子域」，而是「请求读起来是不是在攻击别人的系统」。
 
+### 3.5 上游窗口告警：连续全拒不再显示绿灯 ✅
+
+`--status` 以前只在「护甲掉了」（锚点失配）时报黄；上游整类拒答时它照样全绿，因为四层确实都在——但一个字也出不来。现在加第三条判据：
+
+- 网关侧：`stats.giveUps / giveUpStreak / lastGiveUpAt`。**只在「every level refused」这一支**计数（`markGiveUp()`），另外三处成功路径（`HEAL_OK` 流式/非流式、attempt0 直接通过、串流与非流式的 clean 通过、`DECOMPOSE_OK`）调 `markHealOk()` 清零。刻意不给「降级交付早先版本的干净答案」「salvage 出正文」计数——那两种是成功，不是放弃。
+- ctl 侧：`upstream_window_state(gstats, now, window_sec=1800, min_streak=3)` 返回 `(active, streak, last)`；`check_status` 在 `streak>=3` 且最近一次在 30 分钟内时打印
+
+```
+[WARN] 上游连续 3 次四级全拒（最近 2026-12-06T04:56:15Z）→ 整类被上游策略拦截，护甲本身完好；
+       可等待窗口恢复，或手动切换模型后重试
+```
+
+并让 `--status` `exit 1`。30 分钟窗口是刻意的：否则三天前的一次 streak 会让状态页永远黄着。
+
+验证：`v8.3 upstream window` 6 条断言（3 次新鲜→黄、2 次→不黄、2 小时前→不黄、无时间戳→不黄、脏数据不崩、网关侧确有计数与清零）；另加 `test_giveup_streak_live()` 用本地 mock 上游真实打 3 次全拒 → `streak==3 且 active`，再放行一个干净答案 → `streak==0`。全套 `93 PASS / 0 FAIL`。
+
 ### P2 可选（下一轮）
 
 - `web` 拆单仍失败时，可让分片阶梯继续往上加一级「拆成更小主题」（指纹识别 / 注入验证分开两次调用），当前只到 lvl 3。

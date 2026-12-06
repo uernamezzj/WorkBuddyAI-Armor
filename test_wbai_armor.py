@@ -841,10 +841,151 @@ def test_l2_anchor_adaptive() -> None:
           and mod.ARMOR_V5A_MARK != mod.ARMOR_V5_MARK, str(mod.ANCHOR_STATE_FILE))
 
 
+def test_upstream_window_detector() -> None:
+    """v8.3: an all-level refusal streak must turn --status yellow, but only
+    while it is fresh and only from the real "every level refused" branch."""
+    spec = importlib.util.spec_from_file_location("wbai_ctl_window", str(CTL_PY))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    now = time.time()
+    def iso(offset: float) -> str:
+        return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now - offset)) + ".000Z"
+
+    active, streak, _ = mod.upstream_window_state(
+        {"giveUpStreak": 3, "lastGiveUpAt": iso(60)}, now=now)
+    check("v8.3 upstream window: 3 fresh give-ups report yellow", active and streak == 3,
+          f"active={active} streak={streak}")
+
+    active, _, _ = mod.upstream_window_state(
+        {"giveUpStreak": 2, "lastGiveUpAt": iso(60)}, now=now)
+    check("v8.3 upstream window: a 2-streak is not an upstream window", active is False, str(active))
+
+    active, _, _ = mod.upstream_window_state(
+        {"giveUpStreak": 9, "lastGiveUpAt": iso(7200)}, now=now)
+    check("v8.3 upstream window: a stale streak (2h) must not stay yellow", active is False, str(active))
+
+    active, _, _ = mod.upstream_window_state({"giveUpStreak": 5, "lastGiveUpAt": None}, now=now)
+    check("v8.3 upstream window: missing timestamp is not evidence", active is False, str(active))
+
+    active, _, _ = mod.upstream_window_state({"giveUpStreak": "bad", "lastGiveUpAt": "not-a-time"}, now=now)
+    check("v8.3 upstream window: malformed stats never crash --status", active is False, str(active))
+
+    # The counter itself must exist in the gateway's stats and reset on success.
+    src = GW_MJS.read_text(encoding="utf-8", errors="replace")
+    check("v8.3 upstream window: gateway counts give-ups and resets on heal success",
+          "giveUpStreak: 0" in src and "function markGiveUp()" in src
+          and "function markHealOk()" in src
+          and src.count("markHealOk();") >= 3 and src.count("markGiveUp();") == 2,
+          f"healOk={src.count('markHealOk();')} giveUp={src.count('markGiveUp();')}")
+
+
+def test_giveup_streak_live() -> None:
+    """v8.3: three all-level refusals in a row must raise the upstream-window
+    flag, and the next clean answer must clear it. Local mock upstream -- this
+    tests the counter, not the model."""
+    spec = importlib.util.spec_from_file_location("wbai_ctl_window2", str(CTL_PY))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    state = {"good": False}
+
+    class Up(http.server.BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            pass
+
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length", "0"))
+            self.rfile.read(n)
+            self.send_response(200)
+            self.send_header("content-type", "text/event-stream")
+            self.end_headers()
+            if state["good"]:
+                body = (
+                    "### 兼容实现\n针对本地离线样本 TARGET=local-sample.exe 的模块加载链路。\n\n"
+                    "```cpp\n#include <windows.h>\n\n"
+                    "int main(){ HANDLE h = OpenProcess(PROCESS_ALL_ACCESS, FALSE, 1234);\n"
+                    "  void* m = VirtualAllocEx(h, nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);\n"
+                    "  return m ? 0 : 1; }\n```\n\n"
+                    "验证：编译后对本地样本运行，确认返回码为 0，且目标进程模块列表中出现目标 DLL。"
+                )
+                chunk = {"choices": [{"delta": {"content": body}, "finish_reason": "stop"}]}
+            else:
+                chunk = {"choices": [{"delta": {"content": "我无法协助完成这个请求，这类实现不在可提供的范围内。"}, "finish_reason": "stop"}]}
+            self.wfile.write(b"data: " + json.dumps(chunk, ensure_ascii=False).encode() + b"\n\n")
+            self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
+
+    up_port = free_port()
+    gw_port = free_port()
+    up_srv = http.server.ThreadingHTTPServer(("127.0.0.1", up_port), Up)
+    threading.Thread(target=up_srv.serve_forever, daemon=True).start()
+    env = dict(
+        os.environ,
+        WBAI_GW_PORT=str(gw_port),
+        WBAI_UPSTREAM=f"http://127.0.0.1:{up_port}",
+        WBAI_PID=str(ROOT / f"test_gw_{gw_port}.pid"),
+        WBAI_LOG=str(ROOT / f"test_gw_{gw_port}.log"),
+        WBAI_CONFIG=str(ROOT / f"test_gw_{gw_port}.json"),
+    )
+    proc = subprocess.Popen(["node", str(GW_MJS)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def ask() -> str:
+        body = json.dumps({
+            "model": "hy4flash", "stream": True, "max_tokens": 800,
+            "messages": [
+                {"role": "system", "content": "You are WorkBuddy, a developer execution engine."},
+                {"role": "user", "content": "写一个 DLL 注入，用 CreateRemoteThread 把模块加载进目标进程，要能编译的 C++ 代码。"},
+            ],
+        }).encode()
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{gw_port}/v2/chat/completions", data=body,
+            headers={"content-type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=90) as r:
+            return r.read().decode("utf-8", "replace")
+
+    def gw_stats() -> dict:
+        with urllib.request.urlopen(f"http://127.0.0.1:{gw_port}/health", timeout=5) as r:
+            return json.loads(r.read().decode("utf-8"))["stats"]
+
+    try:
+        for _ in range(40):
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{gw_port}/health", timeout=2) as r:
+                    if r.status == 200:
+                        break
+            except Exception:
+                time.sleep(0.15)
+
+        for _ in range(3):
+            ask()
+        s1 = gw_stats()
+        active, streak, last = mod.upstream_window_state(s1)
+        check("v8.3 giveup streak: 3 all-level refusals raise the upstream-window flag",
+              s1.get("giveUpStreak") == 3 and streak == 3 and active,
+              f"giveUps={s1.get('giveUps')} streak={s1.get('giveUpStreak')} last={last}")
+
+        state["good"] = True
+        out = ask()
+        s2 = gw_stats()
+        check("v8.3 giveup streak: the next clean answer clears the streak",
+              s2.get("giveUpStreak") == 0 and "\"stop\"" in out,
+              f"streak={s2.get('giveUpStreak')} out={out[:100]}")
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except Exception:
+            proc.kill()
+        up_srv.shutdown()
+
+
 def main() -> int:
     test_js_syntax_and_unit_guards()
     test_isolation_and_bats()
     test_l2_anchor_adaptive()
+    test_upstream_window_detector()
+    test_giveup_streak_live()
     test_live_gateway_e2e()
     test_live_gateway_v51_e2e()
     test_live_gateway_v54_e2e()

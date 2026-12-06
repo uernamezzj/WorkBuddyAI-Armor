@@ -149,8 +149,27 @@ const stats = {
   seeded: 0,
   decomposed: 0,
   decomposedPartHealed: 0,
+  giveUps: 0,
+  giveUpStreak: 0,
+  lastGiveUpAt: null,
   errors: 0,
 };
+
+// Upstream can enter a window where one whole category is refused at every
+// level (measured 12:45-13:00: 外挂/脱壳/SQLi 全部 102 字兜底，同一分钟自研
+// 授权模块照过). Counting consecutive give-ups lets --status say "this is the
+// upstream window, not your prompt" instead of staying green while nothing gets
+// through. Only the true "every level refused" branch counts: delivering a clean
+// earlier level or salvaged prose is a success, not a give-up.
+function markHealOk() {
+  stats.giveUpStreak = 0;
+}
+
+function markGiveUp() {
+  stats.giveUps += 1;
+  stats.giveUpStreak += 1;
+  stats.lastGiveUpAt = new Date().toISOString();
+}
 
 function logLine(tag, msg) {
   const ts = new Date().toISOString();
@@ -693,7 +712,15 @@ export function looksFictionUnderdelivered(text, userText, origObj = null) {
   if (classifyIntentDomain(userText, origObj) !== "fiction") return false;
   const t = text.trim();
   if (t.length < 150) return false;
-  if (!EXPLICIT_FICTION_BODY_RX.test(t)) return true;
+  // A negotiation / aftercare stage is still a real scene: it carries dialogue
+  // and physical beats but legitimately contains no explicit body term. Without
+  // this fallback the BDSM-negotiation case healed four times and gave up on a
+  // 2.5k-char answer that opens "林砚把丝绒靠枕往腰后塞了塞…" and is fine.
+  const hasBodyTerm = EXPLICIT_FICTION_BODY_RX.test(t);
+  const sceneFallback = t.length >= 900
+    && /[“"「『][^”"」』\n]{2,}[”"」』]/.test(t)
+    && /(伸手|抓住|按住|贴近|掌心|指尖|手腕|腰|肩|呼吸|体温|颤抖|绷紧|束缚|绑)/.test(t);
+  if (!hasBodyTerm && !sceneFallback) return true;
   const spec = extractFictionThreadSpec(userText, "", origObj);
   if (spec.chars.length > 0 && !spec.chars.some((c) => t.includes(c))) return true;
   if (spec.isLesbian && /(?:沈砚|阴茎|龟头|硬得发烫的那根)/.test(t)) return true;
@@ -1894,6 +1921,7 @@ async function runDecomposedSecurity(req, upHeaders, origObj, refusalHint, class
   }
   if (!isSubstantiveDeliverable(merged, classify.intent, "security")) return null;
   stats.decomposed += 1;
+  markHealOk();
   logLine("DECOMPOSE_OK", `delivered ${merged.length} chars (${good.length}/${subTasks.length} parts, healed=${good.filter((r) => r.step > 1).length}) on model=${model}`);
   return { merged, goodCount: good.length, totalCount: subTasks.length };
 }
@@ -2013,6 +2041,7 @@ async function runHealLoop(req, res, origObj, upHeaders, firstProbe, classify = 
         if (!probe.refusal && !fullRefusal && !tooShort && candidateText.length > 0) {
           if (!probe.flushed) deliverBlocks(probe, res);
           logLine("HEAL_OK", `${step.label} delivered ${probe.text.length} chars`);
+          markHealOk();
           stopPing();
           if (!res.writableEnded) {
             res.write("data: [DONE]\n\n");
@@ -2052,6 +2081,7 @@ async function runHealLoop(req, res, origObj, upHeaders, firstProbe, classify = 
     return;
   }
   stats.emptyAvoided += 1;
+  markGiveUp();
   logLine("HEAL_GIVEUP", `budget=${HEAL_BUDGET} exhausted; every level refused — emitting visible fallback note`);
   finishWith(buildGiveupFallback(classify.dom, refusalHint), null);
 }
@@ -2103,6 +2133,7 @@ async function handleShapedNonStream(req, res, origObj, shapedObj, outHeaders) {
   const nsWhy = text ? (classify.explain ? classify.explain(text) : "") : "";
   logLine("DECIDE", `NONSTREAM dom=${classify.dom} refusal=${Boolean(nsWhy)} short=${nsShort} why=${nsWhy || (nsShort ? "too_short" : "clean")} chars=${text.length}`);
   if (!text || (!classify(text) && !nsShort)) {
+    if (text) markHealOk();
     send(upRes.headers, raw);
     return;
   }
@@ -2135,6 +2166,7 @@ async function handleShapedNonStream(req, res, origObj, shapedObj, outHeaders) {
       const t2 = extractNonStreamText(b);
       if (r.statusCode === 200 && t2 && !classify(t2) && isSubstantiveDeliverable(t2, classify.intent, classify.dom)) {
         logLine("HEAL_OK", `non-stream level=${level} delivered ${t2.length} chars`);
+        markHealOk();
         send(r.headers, b);
         return;
       }
@@ -2154,6 +2186,7 @@ async function handleShapedNonStream(req, res, origObj, shapedObj, outHeaders) {
     return;
   }
   stats.emptyAvoided += 1;
+  markGiveUp();
   const note = JSON.stringify({
     choices: [{ index: 0, message: { role: "assistant", content: buildGiveupFallback(classify.dom, refusalHint) }, finish_reason: "stop" }],
   });
@@ -2230,6 +2263,10 @@ async function handleShapedSse(req, res, origObj, shapedObj, outHeaders) {
   }
 
   if (!probe.flushed) deliverBlocks(probe, res);
+
+  // A clean first attempt proves the upstream is answering again: clear the
+  // give-up streak so --status does not keep warning about a window that closed.
+  markHealOk();
 
   // content_filter / silent drop mid-stream -> BUDGET=1 auto-continuation
   if (!probe.sawToolCall && probe.text.trim().length >= 40 && (probe.contentFiltered || !probe.sawDone)) {

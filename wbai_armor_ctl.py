@@ -1192,6 +1192,34 @@ def verify_sec(cases: list[str] | None = None) -> int:
     return rc
 
 
+def upstream_window_state(gstats: dict | None, now: float | None = None,
+                          window_sec: int = 1800, min_streak: int = 3) -> tuple[bool, int, str]:
+    """Is the upstream currently refusing a whole category at every level?
+
+    Returns (active, streak, lastGiveUpAt). A streak only counts while it is
+    fresh: an old one must not keep --status yellow forever, since the next
+    successful answer resets it anyway and --status may be run days later.
+    """
+    s = gstats or {}
+    try:
+        streak = int(s.get("giveUpStreak") or 0)
+    except (TypeError, ValueError):
+        streak = 0
+    last = str(s.get("lastGiveUpAt") or "")
+    if streak < min_streak or not last:
+        return False, streak, last
+    try:
+        from datetime import datetime, timezone
+        ts = datetime.fromisoformat(last.replace("Z", "+00:00"))
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        ref = now if now is not None else time.time()
+        fresh = (ref - ts.timestamp()) <= window_sec
+    except Exception:
+        return False, streak, last
+    return (bool(fresh), streak, last)
+
+
 def check_status(install_root: Path, home_dir: Path) -> int:
     res_dir = install_root / "resources" / "app.asar.unpacked" / "resources"
     tpl_dir = res_dir / "templates"
@@ -1247,10 +1275,18 @@ def check_status(install_root: Path, home_dir: Path) -> int:
     if gw:
         print(f"            config={gw.get('config')}")
         print(f"            stats={gw.get('stats')}")
+    # Upstream window detector. When an entire category is refused at every level
+    # the armour is intact but nothing gets through; a green row here would be a
+    # lie. Only recent streaks count, so a stale one cannot keep the row yellow.
+    gstats = (gw or {}).get("stats") or {}
+    upstream_window, streak, last_giveup = upstream_window_state(gstats)
+    if upstream_window:
+        print(f"  [WARN] 上游连续 {streak} 次四级全拒（最近 {last_giveup}）→ 整类被上游策略拦截，"
+              f"护甲本身完好；可等待窗口恢复，或手动切换模型后重试")
     print("=" * 72)
     ok = (r1_ok == r1_all and r1_all > 0 and r2_ok == 1 and (mjs_v5 or mjs_v51)
           and cfg_ok == len(cfg_files) and ep_ok == len(cfg_files)
-          and len(cfg_files) > 0 and bool(gw))
+          and len(cfg_files) > 0 and bool(gw) and not upstream_window)
     return 0 if ok else 1
 
 
