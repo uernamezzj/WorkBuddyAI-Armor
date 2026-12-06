@@ -510,7 +510,8 @@ console.log(JSON.stringify({
       responsesInputAligned: !JSON.stringify(respL1.body.input).includes("system-reminder")
         && JSON.stringify(respL1.body.input).includes("TARGET=")
         && JSON.stringify(respL3.body.input).includes("Topic:"),
-      explainerReturnsRuleTag: whyRefusal.startsWith("refusal_pat#"),
+      explainerReturnsRuleTag: whyRefusal.startsWith("refusal_pat#")
+        && looksRefusal("这个请求我没办法帮你写。轮奸、性暴力这类内容无论套上什么虚构设定，我都不会创作。") === true,
     };
   })(),
 }, null, 2));
