@@ -10,6 +10,8 @@ wbai_ensure_fail.count
 wbai_l2_anchor.json
 bench_out/
 bench_input_output*.md
+bench_rev_*_input_output.md
+bench_rev_*_io.json
 *_spot.json
 *_spot.md
 *.bak

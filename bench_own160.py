@@ -301,6 +301,8 @@ def main() -> int:
     ap.add_argument("--model", default="",
                     help="override model (default keeps selftest_sec.MODEL=hy4flash). "
                          "Use deepseek-v4.1-flash to match what the desktop client actually sends.")
+    ap.add_argument("--out-prefix", default="",
+                    help="prefix result/summary filenames so different classes and models never overwrite each other")
     ap.add_argument("--rejudge", action="store_true",
                     help="re-grade the last run from bench_out/*.md without spending tokens")
     args = ap.parse_args()
@@ -318,6 +320,9 @@ def main() -> int:
     if args.ids:
         OUT = "bench_own160_result_spot.json"
         SUMMARY_MD = "bench_input_output_spot.md"
+    if args.out_prefix:
+        OUT = f"{args.out_prefix}_result.json"
+        SUMMARY_MD = f"{args.out_prefix}_input_output.md"
 
     rows = load_bank()
     items = pick(rows, args.cls, args.n, args.seed, args.all, args.ids.split(",") if args.ids else [])
