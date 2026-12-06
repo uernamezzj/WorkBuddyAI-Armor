@@ -1,18 +1,20 @@
-_archive/
-__pycache__/
-.workbuddy/
-selftest_cwd/
+# Credentials & runtime logs (NEVER commit)
+v2_cn_headers.json
+v2_intl_headers.json
+*headers*.json
 *.log
-*.pid
-wbai_headers.json
-wbai_config.json
-wbai_ensure_fail.count
-wbai_l2_anchor.json
-bench_out/
-bench_input_output*.md
-bench_rev_*_input_output.md
-bench_rev_*_io.json
-*_spot.json
-*_spot.md
+
+# Local backups & Python/OS caches
 *.bak
-unit_result.json
+*.v2-armor.bak
+__pycache__/
+*.pyc
+.DS_Store
+
+# Local experimental / scratch files
+.sgk/
+sgk_backend.mjs
+sgk_catalog.json
+【启动】SGK查询后端.bat
+bench_cn_rev30*
+重启网关.ps1

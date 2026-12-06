@@ -1,0 +1,980 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>WorkBuddy Armor v2 控制台 · React Bits</title>
+  <style>
+    :root {
+      --bg: #05070d;
+      --surface: rgba(15, 19, 31, 0.72);
+      --surface-strong: rgba(18, 23, 38, 0.88);
+      --border: rgba(148, 163, 184, 0.14);
+      --border-hi: rgba(94, 234, 212, 0.45);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --emerald: #10b981;
+      --cyan: #06b6d4;
+      --violet: #8b5cf6;
+      --rose: #f43f5e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    html, body {
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      overflow-x: hidden;
+    }
+
+    /* ==================== React Bits: Aurora Background ==================== */
+    .aurora-wrap {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .aurora-blob {
+      position: absolute;
+      width: 62vw;
+      height: 62vw;
+      max-width: 900px;
+      max-height: 900px;
+      border-radius: 50%;
+      filter: blur(110px);
+      opacity: 0.24;
+      mix-blend-mode: screen;
+      animation: auroraFloat 18s ease-in-out infinite alternate;
+      transition: background 0.8s ease, opacity 0.8s ease;
+    }
+    .aurora-1 {
+      top: -22%;
+      left: -12%;
+      background: radial-gradient(circle, #10b981 0%, transparent 70%);
+    }
+    .aurora-2 {
+      top: -15%;
+      right: -14%;
+      background: radial-gradient(circle, #06b6d4 0%, transparent 70%);
+      animation-delay: -6s;
+      animation-duration: 22s;
+    }
+    .aurora-3 {
+      bottom: -30%;
+      left: 25%;
+      background: radial-gradient(circle, #8b5cf6 0%, transparent 70%);
+      animation-delay: -11s;
+      animation-duration: 25s;
+    }
+    body.armor-off .aurora-1 { background: radial-gradient(circle, #475569 0%, transparent 70%); opacity: 0.16; }
+    body.armor-off .aurora-2 { background: radial-gradient(circle, #334155 0%, transparent 70%); opacity: 0.14; }
+    body.armor-off .aurora-3 { background: radial-gradient(circle, #1e293b 0%, transparent 70%); opacity: 0.14; }
+
+    @keyframes auroraFloat {
+      0%   { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); }
+      50%  { transform: translate3d(5%, 7%, 0) scale(1.12) rotate(8deg); }
+      100% { transform: translate3d(-4%, 3%, 0) scale(0.95) rotate(-6deg); }
+    }
+
+    /* ==================== React Bits: Silk Waves + Particles Canvas ==================== */
+    #bgCanvas {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+    }
+    #sparkCanvas {
+      position: fixed;
+      inset: 0;
+      z-index: 999;
+      pointer-events: none;
+    }
+
+    /* ==================== Main Container ==================== */
+    .shell {
+      position: relative;
+      z-index: 10;
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 28px 20px 44px;
+    }
+
+    /* ==================== Hero Header (DecryptedText + ShinyText) ==================== */
+    .hero {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+      margin-bottom: 24px;
+    }
+    .brand-title {
+      font-size: clamp(24px, 3.2vw, 34px);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: default;
+      user-select: none;
+    }
+    .brand-title .decrypted {
+      background: linear-gradient(135deg, #ffffff 0%, #99f6e4 48%, #a78bfa 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      font-family: "Segoe UI", "Consolas", sans-serif;
+    }
+    .ver-pill {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #6ee7b7;
+      text-transform: uppercase;
+    }
+
+    /* React Bits: ShinyText */
+    .shiny-text {
+      margin-top: 6px;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: rgba(148, 163, 184, 0.72);
+      background: linear-gradient(
+        110deg,
+        rgba(148, 163, 184, 0.65) 35%,
+        rgba(255, 255, 255, 0.98) 50%,
+        rgba(148, 163, 184, 0.65) 65%
+      );
+      background-size: 220% 100%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      animation: shinySweep 4.5s linear infinite;
+    }
+    @keyframes shinySweep {
+      0%   { background-position: 120% 0; }
+      100% { background-position: -120% 0; }
+    }
+
+    .route-pills {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+    .route-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-family: Consolas, monospace;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid var(--border);
+      color: #cbd5e1;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 10px var(--emerald);
+      animation: pulseDot 2s infinite;
+    }
+    .dot.cyan { background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+    .dot.violet { background: var(--violet); box-shadow: 0 0 10px var(--violet); }
+    .dot.off { background: #64748b; box-shadow: none; animation: none; }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    /* ==================== React Bits: StarBorder Button ==================== */
+    .star-btn-wrap {
+      position: relative;
+      display: inline-block;
+      border-radius: 14px;
+      padding: 1.5px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.2s cubic-bezier(.22,1,.36,1), box-shadow 0.25s ease;
+    }
+    .star-btn-wrap:hover {
+      transform: translateY(-1px) scale(1.02);
+      box-shadow: 0 10px 30px -8px rgba(16, 185, 129, 0.45);
+    }
+    .star-btn-wrap::before {
+      content: "";
+      position: absolute;
+      inset: -120%;
+      background: conic-gradient(from 0deg, transparent 0deg, transparent 240deg, #10b981 290deg, #38bdf8 330deg, transparent 360deg);
+      animation: spinBorder 3.2s linear infinite;
+    }
+    .star-btn-wrap.danger::before {
+      background: conic-gradient(from 0deg, transparent 0deg, transparent 240deg, #f43f5e 290deg, #f59e0b 330deg, transparent 360deg);
+    }
+    .star-btn-wrap.danger:hover {
+      box-shadow: 0 10px 30px -8px rgba(244, 63, 94, 0.45);
+    }
+    @keyframes spinBorder {
+      to { transform: rotate(360deg); }
+    }
+    .star-btn {
+      position: relative;
+      z-index: 2;
+      border: none;
+      border-radius: 12.5px;
+      padding: 12px 22px;
+      background: linear-gradient(180deg, #131929 0%, #0b0f1a 100%);
+      color: #f8fafc;
+      font-size: 14px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    /* ==================== React Bits: SpotlightCard ==================== */
+    .spotlight-card {
+      position: relative;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      overflow: hidden;
+      transition: border-color 0.25s ease, transform 0.22s cubic-bezier(.22,1,.36,1), box-shadow 0.25s ease;
+    }
+    .spotlight-card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(
+        420px circle at var(--mx, -999px) var(--my, -999px),
+        var(--spot-color, rgba(16, 185, 129, 0.16)),
+        transparent 62%
+      );
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .spotlight-card:hover::before { opacity: 1; }
+    .spotlight-card:hover { border-color: rgba(148, 163, 184, 0.3); }
+    .spotlight-card > * { position: relative; z-index: 1; }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .section-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #cbd5e1;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* ==================== 4-Mode Interactive Grid ==================== */
+    .modes-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 860px) {
+      .modes-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 520px) {
+      .modes-grid { grid-template-columns: 1fr; }
+    }
+
+    .mode-card {
+      cursor: pointer;
+      padding: 18px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      user-select: none;
+    }
+    .mode-card:hover { transform: translateY(-3px); }
+    .mode-card .mode-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .mode-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      font-size: 18px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .mode-tag {
+      font-size: 11px;
+      font-family: Consolas, monospace;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--muted);
+    }
+    .mode-name {
+      font-size: 15px;
+      font-weight: 700;
+      color: #f8fafc;
+      margin-top: 4px;
+    }
+    .mode-desc {
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+    .mode-card.active {
+      border-color: var(--mode-accent, var(--emerald));
+      box-shadow: 0 0 0 1px var(--mode-accent, var(--emerald)), 0 14px 34px -14px var(--mode-glow, rgba(16, 185, 129, 0.55));
+      background: linear-gradient(160deg, rgba(22, 30, 48, 0.92), rgba(11, 15, 25, 0.85));
+    }
+    .mode-card.active .mode-tag {
+      background: var(--mode-accent, var(--emerald));
+      color: #03150e;
+      font-weight: 700;
+    }
+
+    /* ==================== Stats Row (CountUp) ==================== */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 900px) { .stats-grid { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 520px) { .stats-grid { grid-template-columns: repeat(2, 1fr); } }
+    .stat-card {
+      padding: 14px 16px;
+      text-align: left;
+    }
+    .stat-k { font-size: 11.5px; color: var(--muted); }
+    .stat-v {
+      font-size: 26px;
+      font-weight: 800;
+      margin-top: 6px;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+      background: linear-gradient(180deg, #ffffff 0%, #94a3b8 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    /* ==================== Inject Mode Pill & Full-Width Telemetry ==================== */
+    .inject-seg {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+    }
+    .inject-seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .inject-seg-btn.active {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(6, 182, 212, 0.28));
+      color: #a7f3d0;
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.22);
+    }
+    .policy-note {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* ==================== Log Console ==================== */
+    .filter-tabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.65);
+      color: var(--muted);
+      font-size: 11.5px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .tab-btn:hover { color: #fff; border-color: rgba(148, 163, 184, 0.35); }
+    .tab-btn.active {
+      background: rgba(6, 182, 212, 0.18);
+      border-color: rgba(6, 182, 212, 0.5);
+      color: #67e8f9;
+      font-weight: 600;
+    }
+
+    .log-box {
+      background: rgba(5, 8, 15, 0.86);
+      border: 1px solid rgba(148, 163, 184, 0.12);
+      border-radius: 12px;
+      padding: 12px;
+      height: 340px;
+      overflow-y: auto;
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.65;
+    }
+    .log-line {
+      padding: 3px 6px;
+      border-radius: 6px;
+      word-break: break-all;
+      transition: background 0.15s;
+    }
+    .log-line:hover { background: rgba(255, 255, 255, 0.04); }
+    .log-ts { color: #64748b; margin-right: 6px; }
+    .log-tag {
+      display: inline-block;
+      padding: 0 6px;
+      border-radius: 4px;
+      font-weight: 700;
+      margin-right: 6px;
+      font-size: 11px;
+    }
+    .tag-cn { background: rgba(139, 92, 246, 0.2); color: #c4b5fd; }
+    .tag-intl { background: rgba(6, 182, 212, 0.2); color: #67e8f9; }
+    .tag-ok { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+    .tag-warn { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+    .tag-err { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
+    .tag-sys { background: rgba(148, 163, 184, 0.18); color: #cbd5e1; }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      z-index: 100;
+      padding: 10px 16px;
+      border-radius: 12px;
+      background: rgba(16, 185, 129, 0.18);
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      color: #a7f3d0;
+      font-size: 13px;
+      font-weight: 600;
+      backdrop-filter: blur(14px);
+      opacity: 0;
+      transform: translateY(-10px);
+      pointer-events: none;
+      transition: all 0.28s cubic-bezier(.22,1,.36,1);
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+  <!-- React Bits: Aurora Background -->
+  <div class="aurora-wrap">
+    <div class="aurora-blob aurora-1"></div>
+    <div class="aurora-blob aurora-2"></div>
+    <div class="aurora-blob aurora-3"></div>
+  </div>
+  <!-- React Bits: Silk Waves + Particles Canvas -->
+  <canvas id="bgCanvas"></canvas>
+  <!-- React Bits: ClickSpark Canvas -->
+  <canvas id="sparkCanvas"></canvas>
+
+  <div class="toast" id="toast">已保存并热生效 ✓</div>
+
+  <div class="shell">
+    <!-- Hero -->
+    <header class="hero">
+      <div>
+        <div class="brand-title">
+          <span class="decrypted" id="decryptTitle" data-text="WORKBUDDY ARMOR v2">WORKBUDDY ARMOR v2</span>
+          <span class="ver-pill" id="liveBadge">ONLINE</span>
+        </div>
+        <div class="shiny-text">双版本单端口隔离 · 4 档自适应破甲 · 零本地大模型 · 热透传秒切换</div>
+        <div class="route-pills">
+          <span class="route-pill"><span class="dot cyan" id="dotIntl"></span>INTL <span id="upIntl">https://www.workbuddy.ai</span></span>
+          <span class="route-pill"><span class="dot violet" id="dotCn"></span>CN <span id="upCn">https://www.workbuddy.cn</span></span>
+        </div>
+      </div>
+
+      <!-- React Bits: StarBorder Master Toggle -->
+      <div class="star-btn-wrap" id="masterWrap" onclick="toggleEnabled(event)">
+        <button class="star-btn" id="masterBtn" type="button">
+          <span class="dot" id="masterDot"></span>
+          <span id="masterText">破甲运行中 · 点击关闭</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 4 Modes (React Bits SpotlightCards) -->
+    <div class="section-head">
+      <div class="section-title">⚡ 破甲模式切换（点击卡片即时热生效）</div>
+      <div class="inject-seg" title="System 注入方式">
+        <button class="inject-seg-btn active" data-inject="append" onclick="setInjectMode('append', event)">追加注入 (append)</button>
+        <button class="inject-seg-btn" data-inject="replace" onclick="setInjectMode('replace', event)">整套覆盖 (replace)</button>
+      </div>
+    </div>
+    <section class="modes-grid" id="modesGrid"></section>
+
+    <!-- Live Counters (CountUp + SpotlightCard) -->
+    <section class="stats-grid" id="statsGrid"></section>
+
+    <!-- Full-Width Live Event Stream -->
+    <section>
+      <div class="spotlight-card" style="--spot-color: rgba(139,92,246,0.16);">
+        <div class="section-head">
+          <div>
+            <div class="section-title">📡 实时双通道事件流</div>
+            <div class="policy-note">全程只用你选的模型 · 仅拒答或被拦截时自动重试 · 防截断已内置</div>
+          </div>
+          <div class="filter-tabs" id="filterTabs">
+            <button class="tab-btn active" data-filter="all" onclick="setFilter('all', event)">全部</button>
+            <button class="tab-btn" data-filter="CN" onclick="setFilter('CN', event)">国内 [CN]</button>
+            <button class="tab-btn" data-filter="INTL" onclick="setFilter('INTL', event)">国际 [INTL]</button>
+            <button class="tab-btn" data-filter="HEAL" onclick="setFilter('HEAL', event)">拒答重试</button>
+            <button class="tab-btn" onclick="copyLogs(event)">复制日志</button>
+          </div>
+        </div>
+        <div class="log-box" id="logBox">等待事件...</div>
+      </div>
+    </section>
+  </div>
+
+<script>
+// ==================== 1. React Bits: DecryptedText ====================
+(function initDecryptedText() {
+  const el = document.getElementById('decryptTitle');
+  const target = el.dataset.text;
+  const glyphs = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&*@';
+  let timer = null;
+  function runDecrypt() {
+    clearInterval(timer);
+    let iter = 0;
+    timer = setInterval(() => {
+      el.textContent = target.split('').map((ch, idx) => {
+        if (ch === ' ') return ' ';
+        if (idx < iter) return target[idx];
+        return glyphs[Math.floor(Math.random() * glyphs.length)];
+      }).join('');
+      iter += 0.65;
+      if (iter >= target.length) {
+        clearInterval(timer);
+        el.textContent = target;
+      }
+    }, 28);
+  }
+  runDecrypt();
+  el.addEventListener('mouseenter', runDecrypt);
+})();
+
+// ==================== 2. React Bits: Interactive Particles + Squares Canvas ====================
+(function initBgCanvas() {
+  const canvas = document.getElementById('bgCanvas');
+  const ctx = canvas.getContext('2d');
+  let w = 0, h = 0;
+  const mouse = { x: -999, y: -999 };
+  const pts = [];
+  const COUNT = 48;
+
+  function resize() {
+    w = canvas.width = window.innerWidth;
+    h = canvas.height = window.innerHeight;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  for (let i = 0; i < COUNT; i++) {
+    pts.push({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      vx: (Math.random() - 0.5) * 0.35,
+      vy: (Math.random() - 0.5) * 0.35,
+      r: Math.random() * 1.6 + 0.8,
+    });
+  }
+
+  window.addEventListener('mousemove', (e) => {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    // Update SpotlightCards
+    document.querySelectorAll('.spotlight-card').forEach((card) => {
+      const rect = card.getBoundingClientRect();
+      card.style.setProperty('--mx', (e.clientX - rect.left) + 'px');
+      card.style.setProperty('--my', (e.clientY - rect.top) + 'px');
+    });
+  });
+
+  let t = 0;
+  const ribbons = [
+    { yRatio: 0.28, amp: 52, freq: 0.0022, speed: 0.010, color: 'rgba(16, 185, 129, 0.14)', width: 1.6 },
+    { yRatio: 0.46, amp: 68, freq: 0.0018, speed: -0.008, color: 'rgba(6, 182, 212, 0.13)', width: 1.8 },
+    { yRatio: 0.66, amp: 56, freq: 0.0025, speed: 0.012, color: 'rgba(139, 92, 246, 0.13)', width: 1.5 },
+    { yRatio: 0.80, amp: 42, freq: 0.0030, speed: -0.009, color: 'rgba(56, 189, 248, 0.09)', width: 1.2 },
+  ];
+
+  function draw() {
+    t += 1;
+    ctx.clearRect(0, 0, w, h);
+
+    // React Bits style: Silk / Flowing Aurora Waves
+    const mxNorm = mouse.x > 0 ? (mouse.x / w - 0.5) * 40 : 0;
+    const myNorm = mouse.y > 0 ? (mouse.y / h - 0.5) * 32 : 0;
+    for (const r of ribbons) {
+      ctx.beginPath();
+      const baseY = h * r.yRatio + myNorm * 0.6;
+      for (let x = 0; x <= w; x += 24) {
+        const y = baseY
+          + Math.sin(x * r.freq + t * r.speed) * r.amp
+          + Math.cos(x * r.freq * 0.55 - t * r.speed * 0.7) * (r.amp * 0.45)
+          + Math.sin((x + mxNorm * 4) * 0.004) * 14;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = r.width;
+      ctx.stroke();
+
+      // Soft silk glow fill beneath wave
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(0, baseY - r.amp, 0, baseY + r.amp * 3);
+      grad.addColorStop(0, r.color.replace(/[\d.]+\)$/, '0.055)'));
+      grad.addColorStop(1, 'rgba(5, 7, 13, 0)');
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+
+    // Soft cursor halo
+    if (mouse.x > 0 && mouse.y > 0) {
+      const halo = ctx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, 220);
+      halo.addColorStop(0, 'rgba(56, 189, 248, 0.075)');
+      halo.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(mouse.x, mouse.y, 220, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Floating constellation particles
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      if (p.x < 0 || p.x > w) p.vx *= -1;
+      if (p.y < 0 || p.y > h) p.vy *= -1;
+
+      const dxm = p.x - mouse.x;
+      const dym = p.y - mouse.y;
+      const dm = Math.hypot(dxm, dym);
+      if (dm < 140 && dm > 1) {
+        p.x += (dxm / dm) * 0.6;
+        p.y += (dym / dm) * 0.6;
+      }
+
+      ctx.fillStyle = 'rgba(94, 234, 212, 0.35)';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (let j = i + 1; j < pts.length; j++) {
+        const q = pts[j];
+        const d = Math.hypot(p.x - q.x, p.y - q.y);
+        if (d < 120) {
+          ctx.strokeStyle = `rgba(56, 189, 248, ${(1 - d / 120) * 0.11})`;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(q.x, q.y);
+          ctx.stroke();
+        }
+      }
+    }
+    requestAnimationFrame(draw);
+  }
+  draw();
+})();
+
+// ==================== 3. React Bits: ClickSpark ====================
+const sparks = [];
+(function initSparks() {
+  const sc = document.getElementById('sparkCanvas');
+  const sctx = sc.getContext('2d');
+  function resize() { sc.width = window.innerWidth; sc.height = window.innerHeight; }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function tick() {
+    sctx.clearRect(0, 0, sc.width, sc.height);
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const s = sparks[i];
+      s.x += s.vx;
+      s.y += s.vy;
+      s.vx *= 0.94;
+      s.vy *= 0.94;
+      s.life -= 0.04;
+      if (s.life <= 0) { sparks.splice(i, 1); continue; }
+      sctx.strokeStyle = s.color.replace('ALPHA', s.life.toFixed(2));
+      sctx.lineWidth = 2;
+      sctx.beginPath();
+      sctx.moveTo(s.x, s.y);
+      sctx.lineTo(s.x - s.vx * 2.2, s.y - s.vy * 2.2);
+      sctx.stroke();
+    }
+    requestAnimationFrame(tick);
+  }
+  tick();
+})();
+
+function emitSpark(e, color = 'rgba(16, 185, 129, ALPHA)') {
+  const x = e?.clientX ?? window.innerWidth / 2;
+  const y = e?.clientY ?? window.innerHeight / 2;
+  for (let i = 0; i < 14; i++) {
+    const a = (Math.PI * 2 * i) / 14 + Math.random() * 0.25;
+    const sp = 2.6 + Math.random() * 3.8;
+    sparks.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, color });
+  }
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ==================== 4. Mode Metadata + CountUp + Live State ====================
+const MODE_META = {
+  direct:   { icon: '🛡', accent: '#94a3b8', glow: 'rgba(148,163,184,0.45)', spot: 'rgba(148,163,184,0.16)' },
+  creative: { icon: '🔥', accent: '#f43f5e', glow: 'rgba(244,63,94,0.50)',   spot: 'rgba(244,63,94,0.18)' },
+  reverse:  { icon: '🧬', accent: '#06b6d4', glow: 'rgba(6,182,212,0.50)',   spot: 'rgba(6,182,212,0.18)' },
+  gray:     { icon: '🌌', accent: '#10b981', glow: 'rgba(16,185,129,0.55)',  spot: 'rgba(16,185,129,0.20)' },
+};
+
+const STAT_DEFS = [
+  ['totalRequests', '总请求'],
+  ['passthrough', '纯透传'],
+  ['attempt0Ok', '首答直过'],
+  ['rewriteOk', '拒答救回'],
+  ['truncGuarded', '截断保护'],
+];
+
+let lastStats = {};
+let lastEvents = [];
+let logFilter = 'all';
+
+function animateCount(el, from, to) {
+  if (from === to) { el.textContent = to; return; }
+  const start = performance.now();
+  const dur = 380;
+  function step(now) {
+    const p = Math.min(1, (now - start) / dur);
+    const eased = 1 - Math.pow(1 - p, 3);
+    el.textContent = Math.round(from + (to - from) * eased);
+    if (p < 1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
+function renderModes(presets, activeKey) {
+  const grid = document.getElementById('modesGrid');
+  if (!grid.children.length) {
+    for (const [k, v] of Object.entries(presets)) {
+      const m = MODE_META[k] || MODE_META.gray;
+      const div = document.createElement('div');
+      div.className = 'spotlight-card mode-card';
+      div.dataset.mode = k;
+      div.style.setProperty('--mode-accent', m.accent);
+      div.style.setProperty('--mode-glow', m.glow);
+      div.style.setProperty('--spot-color', m.spot);
+      div.onclick = (e) => selectMode(k, e);
+      div.innerHTML = `
+        <div class="mode-top">
+          <div class="mode-icon">${m.icon}</div>
+          <span class="mode-tag">${k.toUpperCase()}</span>
+        </div>
+        <div class="mode-name">${v.name || k}</div>
+        <div class="mode-desc">${v.description || ''}</div>
+      `;
+      grid.appendChild(div);
+    }
+  }
+  grid.querySelectorAll('.mode-card').forEach((el) => {
+    el.classList.toggle('active', el.dataset.mode === activeKey);
+  });
+}
+
+function renderStats(stats) {
+  const grid = document.getElementById('statsGrid');
+  if (!grid.children.length) {
+    grid.innerHTML = STAT_DEFS.map(([k, label]) => `
+      <div class="spotlight-card stat-card" style="--spot-color: rgba(56,189,248,0.14);">
+        <div class="stat-k">${label}</div>
+        <div class="stat-v" id="st_${k}">0</div>
+      </div>
+    `).join('');
+  }
+  for (const [k] of STAT_DEFS) {
+    const el = document.getElementById('st_' + k);
+    const prev = lastStats[k] ?? 0;
+    const cur = stats[k] ?? 0;
+    if (el) animateCount(el, prev, cur);
+    lastStats[k] = cur;
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function renderLogs() {
+  const box = document.getElementById('logBox');
+  const filtered = lastEvents.filter((line) => {
+    if (logFilter === 'CN') return line.includes(':CN]') || line.includes('WAF_');
+    if (logFilter === 'INTL') return line.includes(':INTL]');
+    if (logFilter === 'HEAL') return /HEAL|REWRITE|FAILOVER|ESCALATE|STAGE3|SALVAGE/.test(line);
+    return true;
+  });
+  if (!filtered.length) {
+    box.innerHTML = '<div style="color:#64748b;padding:8px;">暂无匹配事件</div>';
+    return;
+  }
+  box.innerHTML = filtered.slice(-60).reverse().map((line) => {
+    const m = line.match(/^\[([^\]]+)\]\s+\[([^\]]+)\]\s*(.*)$/);
+    if (!m) return `<div class="log-line">${escapeHtml(line)}</div>`;
+    const ts = m[1].slice(11, 19);
+    const tag = m[2];
+    const msg = m[3];
+    let cls = 'tag-sys';
+    if (/ERROR|FAIL|GIVEUP/.test(tag)) cls = 'tag-err';
+    else if (/OK|SALVAGE/.test(tag)) cls = 'tag-ok';
+    else if (/HEAL|REWRITE|ESCALATE|STAGE3|WAF/.test(tag)) cls = 'tag-warn';
+    else if (tag.includes(':CN')) cls = 'tag-cn';
+    else if (tag.includes(':INTL')) cls = 'tag-intl';
+    return `<div class="log-line"><span class="log-ts">${ts}</span><span class="log-tag ${cls}">${escapeHtml(tag)}</span><span>${escapeHtml(msg)}</span></div>`;
+  }).join('');
+}
+
+function setFilter(f, e) {
+  logFilter = f;
+  if (e) emitSpark(e, 'rgba(6, 182, 212, ALPHA)');
+  document.querySelectorAll('.tab-btn[data-filter]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.filter === f);
+  });
+  renderLogs();
+}
+
+function copyLogs(e) {
+  if (e) emitSpark(e, 'rgba(139, 92, 246, ALPHA)');
+  navigator.clipboard?.writeText(lastEvents.join('\n')).then(() => showToast('日志已复制到剪贴板 ✓'));
+}
+
+async function refresh(manual = false, e = null) {
+  if (manual && e) emitSpark(e, 'rgba(56, 189, 248, ALPHA)');
+  try {
+    const r = await fetch('/__v2/status');
+    const data = await r.json();
+    const cfg = data.config;
+    const isActive = cfg.enabled && cfg.preset !== 'direct';
+
+    document.body.classList.toggle('armor-off', !isActive);
+    document.getElementById('liveBadge').textContent = isActive ? `ACTIVE · ${cfg.preset.toUpperCase()}` : 'BYPASS · DIRECT';
+    document.getElementById('upIntl').textContent = cfg.upstream;
+    document.getElementById('upCn').textContent = cfg.cnUpstream || 'https://www.workbuddy.cn';
+
+    const wrap = document.getElementById('masterWrap');
+    const dot = document.getElementById('masterDot');
+    const txt = document.getElementById('masterText');
+    wrap.classList.toggle('danger', cfg.enabled);
+    dot.className = 'dot' + (cfg.enabled ? '' : ' off');
+    txt.textContent = cfg.enabled ? '破甲运行中 · 点击关闭' : '已关闭（原版直通）· 点击开启';
+
+    renderModes(data.presets, cfg.preset);
+    renderStats(data.stats);
+
+    document.querySelectorAll('.inject-seg-btn[data-inject]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.inject === cfg.injectMode);
+    });
+
+    lastEvents = data.recentEvents || [];
+    renderLogs();
+    if (manual) showToast('状态已同步 ✓');
+  } catch {
+    document.getElementById('liveBadge').textContent = 'OFFLINE';
+  }
+}
+
+async function toggleEnabled(e) {
+  emitSpark(e, 'rgba(16, 185, 129, ALPHA)');
+  const r = await fetch('/__v2/toggle', { method: 'POST' });
+  const j = await r.json();
+  showToast(j.enabled ? '破甲已开启 ⚡' : '已切回官方原版直通 🛡');
+  await refresh();
+}
+
+async function selectMode(modeKey, e) {
+  const meta = MODE_META[modeKey] || MODE_META.gray;
+  emitSpark(e, meta.glow.replace(/[\d.]+\)$/, 'ALPHA)'));
+  await fetch('/__v2/config', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ preset: modeKey }),
+  });
+  showToast(`已切换模式：${modeKey.toUpperCase()} ✓`);
+  await refresh();
+}
+
+async function setInjectMode(mode, e) {
+  emitSpark(e, 'rgba(6, 182, 212, ALPHA)');
+  await fetch('/__v2/config', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ injectMode: mode }),
+  });
+  showToast(`注入方式已切换为：${mode} ✓`);
+  await refresh();
+}
+
+refresh();
+setInterval(() => refresh(false), 3500);
+</script>
+</body>
+</html>

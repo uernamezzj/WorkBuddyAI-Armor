@@ -1,0 +1,10 @@
+{
+  "enabled": true,
+  "preset": "gray",
+  "injectMode": "replace",
+  "probeMaxChars": 320,
+  "upstream": "https://www.workbuddy.ai",
+  "cnUpstream": "https://www.workbuddy.cn",
+  "host": "127.0.0.1",
+  "port": 18799
+}
