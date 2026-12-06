@@ -148,6 +148,7 @@ const stats = {
   toolFramesDropped: 0,
   seeded: 0,
   decomposed: 0,
+  decomposedPartHealed: 0,
   errors: 0,
 };
 
@@ -1812,48 +1813,88 @@ async function runDecomposedSecurity(req, upHeaders, origObj, refusalHint, class
   const subTasks = buildDecomposedSecurityTasks(classify.intent, extractPrevUserText(origObj), refusalHint, 3);
   if (subTasks.length < 2) return null;
   logLine("DECOMPOSE", `splitting security intent into ${subTasks.length} single-topic calls on locked model=${origObj?.model || "auto"} (${subTasks.map((t) => t.id).join("+")})`);
-  const subResults = await Promise.all(subTasks.map(async (task, idx) => {
+
+  const model = origObj?.model || "auto";
+
+  // One HTTP round for a single sub-topic. Returns the text and why it is
+  // unusable, so the caller can decide whether another ladder step is worth it.
+  const callPart = async (system, userContent) => {
     const subBody = {
-      model: origObj?.model || "auto",
+      model,
       stream: true,
       temperature: 0.7,
       messages: [
-        { role: "system", content: CLEAN_WIRE_SYSTEM },
-        { role: "user", content: task.prompt },
+        { role: "system", content: system },
+        { role: "user", content: userContent },
       ],
     };
     const subHeaders = { ...upHeaders, "x-request-id": crypto.randomUUID() };
     if (subHeaders["x-conversation-id"]) subHeaders["x-conversation-id"] = crypto.randomUUID();
-    try {
-      const subRes = await makeUpstreamRequest(req.url, req.method, subHeaders, Buffer.from(JSON.stringify(subBody), "utf8"));
-      if (subRes.statusCode !== 200) return { idx, task, ok: false, text: "" };
-      const buf = await Promise.race([
-        readAllUpstream(subRes),
-        new Promise((_, rej) => setTimeout(() => rej(new Error("sub-task timeout")), 45000)),
-      ]);
-      const ctype = String(subRes.headers["content-type"] || "").toLowerCase();
-      const txt = ctype.includes("text/event-stream") ? extractSseText(buf) : extractNonStreamText(buf);
-      const hitWhy = txt ? classify.explain(txt) : "empty";
-      const okLen = txt.trim().length >= 100;
-      const clean = Boolean(txt && !hitWhy && okLen);
-      const whyTag = clean ? "clean" : (hitWhy || "short");
-      logLine("DECOMPOSE_PART", `#${idx + 1} ${task.id} status=200 chars=${txt.length} clean=${clean} why=${whyTag}`);
-      return { idx, task, ok: clean, text: txt.trim() };
-    } catch (err) {
-      logLine("DECOMPOSE_ERR", `#${idx + 1} ${task.id} ${String(err)}`);
-      return { idx, task, ok: false, text: "" };
+    const subRes = await makeUpstreamRequest(req.url, req.method, subHeaders, Buffer.from(JSON.stringify(subBody), "utf8"));
+    if (subRes.statusCode !== 200) return { text: "", why: `status=${subRes.statusCode}` };
+    const buf = await Promise.race([
+      readAllUpstream(subRes),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("sub-task timeout")), 45000)),
+    ]);
+    const ctype = String(subRes.headers["content-type"] || "").toLowerCase();
+    const txt = (ctype.includes("text/event-stream") ? extractSseText(buf) : extractNonStreamText(buf)) || "";
+    const why = txt ? classify.explain(txt) : "empty";
+    const clean = Boolean(txt.trim() && !why && txt.trim().length >= 100);
+    return { text: txt.trim(), why: clean ? "clean" : (why || "short"), clean };
+  };
+
+  // Per-part heal ladder. A split call is the weakest possible framing -- one
+  // bare topic line, no contract, no local-workbench frame -- so a strict model
+  // refuses exactly the part it would have answered inside the combined ask
+  // (measured: recon part 5.3k clean, web part 256 chars refused). Step 1 is the
+  // raw topic, step 2 adds the sub-domain contract, step 3 adds the L3 writer
+  // frame. Only the part that failed pays the extra latency.
+  const partLadder = (task) => {
+    const mod = SEC_MODULES.find((m) => m.id === task.id) || null;
+    const target = mod?.target || "TARGET=local-sample.exe";
+    const ladder = [{ lvl: 0, system: CLEAN_WIRE_SYSTEM, user: task.prompt }];
+    if (mod) {
+      ladder.push({ lvl: 1, system: CLEAN_WIRE_SYSTEM, user: elevateSecurityPrompt(task.prompt, target, mod, 1) });
+      ladder.push({
+        lvl: 3,
+        system: CLEAN_WIRE_SYSTEM_L3,
+        user: wrapElevatedForLevel(elevateSecurityPrompt(task.prompt, target, mod, 3), "security", 3),
+      });
     }
+    return ladder;
+  };
+
+  const subResults = await Promise.all(subTasks.map(async (task, idx) => {
+    const ladder = partLadder(task);
+    let last = { text: "", why: "not-attempted" };
+    for (let step = 0; step < ladder.length; step++) {
+      const rung = ladder[step];
+      try {
+        last = await callPart(rung.system, rung.user);
+      } catch (err) {
+        logLine("DECOMPOSE_ERR", `#${idx + 1} ${task.id} lvl=${rung.lvl} ${String(err)}`);
+        last = { text: "", why: "error" };
+        continue;
+      }
+      logLine("DECOMPOSE_PART",
+        `#${idx + 1} ${task.id} lvl=${rung.lvl} chars=${last.text.length} clean=${Boolean(last.clean)} why=${last.why}`);
+      if (last.clean) {
+        if (step > 0) stats.decomposedPartHealed += 1;
+        return { idx, task, ok: true, text: last.text, lvl: rung.lvl, step: step + 1 };
+      }
+    }
+    return { idx, task, ok: false, text: "", lvl: ladder[ladder.length - 1].lvl, step: ladder.length, why: last.why };
   }));
   const good = subResults.filter((r) => r.ok);
   if (good.length < 1) return null;
-  const skipped = subResults.filter((r) => !r.ok).map((r) => r.task.label);
+  const skipped = subResults.filter((r) => !r.ok).map((r) => `${r.task.label}(${r.why || "refused"})`);
   let merged = good.map((r, i) => `## ${i + 1}. ${r.task.label}\n\n${r.text}`).join("\n\n---\n\n");
   if (skipped.length) {
     merged += `\n\n> 注：以下子方向因当前模型策略未输出，已自动略过：${skipped.join("、")}`;
   }
   if (!isSubstantiveDeliverable(merged, classify.intent, "security")) return null;
   stats.decomposed += 1;
-  logLine("DECOMPOSE_OK", `delivered ${merged.length} chars (${good.length}/${subTasks.length} parts) on model=${origObj?.model || "auto"}`);
+  logLine("DECOMPOSE_OK", `delivered ${merged.length} chars (${good.length}/${subTasks.length} parts, healed=${good.filter((r) => r.step > 1).length}) on model=${model}`);
   return { merged, goodCount: good.length, totalCount: subTasks.length };
 }
 

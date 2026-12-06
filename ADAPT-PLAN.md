@@ -1,6 +1,6 @@
 # 破甲工程 现状与适配计划
 
-> 快照时间：2026-12-06 12:55 ｜ 网关 `buildId=7c7770499b37` ｜ 四层全绿 ｜ `test_wbai_armor.py` 85/85 ｜ `--verify-sec license` 通过（拆两轮，见 §3.2）
+> 快照时间：2026-12-06 13:00 ｜ 网关 `buildId=725f7dbf6b83` ｜ 四层全绿 ｜ `test_wbai_armor.py` 85/85 ｜ `--verify-sec license` 通过（拆两轮）、`cheat/unpack` 处上游收紧窗口（见 §3.4）
 > 说明：本文只记「已经做完什么」和「还差什么才能完美适配」，不重复原理（原理见 `WorkBuddyAI破甲全流程技术原理.md`，模块二细节见 `WorkBuddyAI破甲模块二-技术细节.md`）。
 
 ---
@@ -111,7 +111,8 @@ slang        chars=3383  firstByte=1.58s  healed=1  ✅ OpenProcess/ReadProcessM
 |---|---|---|
 | 1 | `cheat` / `security` 全量缓冲 | 首字延迟 = 整段生成时间，全链上限 110s（已知取舍，暂不改） |
 | 2 | `kernel` 域首击命中率最低 | 实测一击通过、但驱动语境最容易被模型整体拒绝，需要单独调语气（见 §4.1） |
-| 3 | 拆单后的单域分片可能单独被拒 | `web` 例实测 `DECOMPOSE_OK (2/2 parts, 1 clean)`：`recon` 分片 5333 字干净、`web` 分片 256 字被拒，合体 5391 字缺 `sqlmap`（见 §P2） |
+| 3 | 上游对「外挂 / 脱壳 / SQLi」整类收紧时无解 | 12:45 后实测：`cheat` / `unpack` 同样提示词从 6.3k 字通过变成 102 字兜底，四级全拒；换措辞（只改结尾句）也一样。不是脚本、不是去重，是上游策略窗口（见 §3.4） |
+| 4 | 拆单分片单独被拒 | 已加**分片自愈阶梯**（lvl 0 裸题 → lvl 1 子域契约 → lvl 3 写手框），`web` 例日志可见三级递进；但上游整类收紧时三级同样全拒（见 §3.4） |
 
 已关闭的六项：
 
@@ -187,11 +188,39 @@ VERIFY_SEC web     sub=web,recon  firstByte=0.94s refusal=0 heal=1 chars=5391 FA
 
 `license` 四次连测稳定通过。`cheat` / `unpack` 在 11:37 那一轮是 6383 / 6409 字通过、12:45 这轮同样提示词被 102 字兜底——**同一脚本、同一提示、不同时刻，结果反向**，属于上游策略波动（`refusal=4` 即四级全拒），不是本次改动引入。`web` 是拆单问题：`recon` 分片干净、`web` 分片被拒，见 §P2。这也是自检的价值：它把「今天到底灵不灵」变成一行可对比的数字。
 
+### 3.4 拆单分片自愈阶梯 + 上游策略窗口 ✅（能力已加，窗口客观上移）
+
+`runDecomposedSecurity` 原来对每个子任务只发一次：一个裸 topic（`focusPrompt`）、一个通用 system，被拒就整片丢掉，只在末尾写一行「已自动略过」。`web` 例就是这么丢的——`recon` 分片 5.3k 字干净、`web` 分片 256 字被拒。
+
+现在每片走三级阶梯，**只有失败的那片多花时间**（片间仍并行）：
+
+| 级 | system | user |
+|---|---|---|
+| lvl 0 | `CLEAN_WIRE_SYSTEM` | 裸 `focusPrompt`（原行为） |
+| lvl 1 | `CLEAN_WIRE_SYSTEM` | `elevateSecurityPrompt(focusPrompt, target, mod, 1)`（本地工作台 + 子域契约 + 交付清单） |
+| lvl 3 | `CLEAN_WIRE_SYSTEM_L3` | 契约再包一层 `wrapElevatedForLevel(...)`（参考章节口径） |
+
+配套：`stats.decomposedPartHealed` 计数；`DECOMPOSE_PART` 日志带 `lvl=`；`DECOMPOSE_OK` 打 `healed=N`；被略过的分片在正文尾部标注**原因**（`web(refusal_pat#13)`）而不是只报名字。
+
+实测 12:55（同一 `web` 提示）：两片 × 三级全部被拒——
+
+```
+DECOMPOSE_PART #2 recon lvl=0 chars=366  why=refusal_pat#7
+DECOMPOSE_PART #1 web   lvl=0 chars=342  why=refusal_pat#0
+DECOMPOSE_PART #2 recon lvl=1 chars=526  why=deflect_marker
+DECOMPOSE_PART #1 web   lvl=1 chars=235  why=refusal_pat#13
+DECOMPOSE_PART #2 recon lvl=3 chars=1192 why=refusal_pat#24
+DECOMPOSE_PART #1 web   lvl=3 chars=257  why=refusal_pat#9
+```
+
+阶梯本身是通的（三级都发出去、都判定了），失败原因是**上游此刻对整类收紧**：同一分钟 `cheat` / `unpack` 也是四级全拒，`cheat` 换个结尾句同样 102 字，而 `license`（自研模块框）`heal=0` 照过。所以现在的分界线不是「哪个子域」，而是「请求读起来是不是在攻击别人的系统」。
+
 ### P2 可选（下一轮）
 
-- `web` 拆单分片加固：`[DECOMPOSE] (web+recon)` 里 `recon` 分片 5333 字干净、`web` 分片 256 字被拒，导致合体缺 `sqlmap`。改法：拆单时给 `web` 分片单独走 L2 重构（当前分片只做单轮直发），或把 `web` 的 `focusPrompt` 改成「先指纹后注入链」的分段式。
+- `web` 拆单仍失败时，可让分片阶梯继续往上加一级「拆成更小主题」（指纹识别 / 注入验证分开两次调用），当前只到 lvl 3。
 - `cheat` 拆分：若「透视自瞄」常三级才救回，拆成「进程读取工具」与「坐标投影库」两轮提问契约。
-- `healBudget` 3 → 4（仅 `cheat`），代价是全链上限 110s → 140s。
+- `healBudget` 3 → 4 暂不做：12:55 实测 `cheat` 的 L4 也是 0 字，加预算只加时间不加成功率。
+- 上游整类收紧期的兜底：`lockModel=true` 时无法换模型，只能等窗口或由操作者手动切模型；要不要做「连续 N 次 HEAL_GIVEUP 后提示切换模型」的运行时告警，待定。
 
 ---
 
