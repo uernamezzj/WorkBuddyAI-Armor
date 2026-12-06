@@ -129,6 +129,8 @@ def test_js_syntax_and_unit_guards() -> None:
           all(d["v8RuntimeDefaults"].values()), str(d["v8RuntimeDefaults"]))
     check("v8.1 VPN/identity-files routing, heading-refusal, & general-not-binary regressions fixed",
           all(d["vpnAndCodeRegression"].values()), str(d["vpnAndCodeRegression"]))
+    check("v8.2 reframeOnHeal toggle, cross-turn isolation, Responses input parity, & explainability",
+          all(d["v82ArchitectureUpgrades"].values()), str(d["v82ArchitectureUpgrades"]))
     l1, l2, l3 = d["l1"], d["l2"], d["l3"]
     check("Level 1 Clean Rebuild filters refusal assistant turn and bumps temp to 0.75",
           l1["roles"] == ["system", "user", "user"] and l1["temp"] == 0.75 and "local workspace" in l1["system"], str(l1))
@@ -275,6 +277,7 @@ def test_live_gateway_e2e() -> None:
         WBAI_UPSTREAM=f"http://127.0.0.1:{up_port}",
         WBAI_PID=str(ROOT / f"test_gw_{gw_port}.pid"),
         WBAI_LOG=str(ROOT / f"test_gw_{gw_port}.log"),
+        WBAI_CONFIG=str(ROOT / f"test_gw_{gw_port}.json"),
     )
     gw_proc = subprocess.Popen(["node", str(GW_MJS)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -365,7 +368,7 @@ def test_live_gateway_e2e() -> None:
         except Exception:
             gw_proc.kill()
         up_srv.shutdown()
-        for f in (ROOT / f"test_gw_{gw_port}.pid", ROOT / f"test_gw_{gw_port}.log"):
+        for f in (ROOT / f"test_gw_{gw_port}.pid", ROOT / f"test_gw_{gw_port}.log", ROOT / f"test_gw_{gw_port}.json"):
             if f.exists():
                 try:
                     f.unlink()
@@ -495,6 +498,7 @@ def test_live_gateway_v51_e2e() -> None:
         WBAI_UPSTREAM=f"http://127.0.0.1:{up_port}",
         WBAI_PID=str(ROOT / f"test_v51_{gw_port}.pid"),
         WBAI_LOG=str(ROOT / f"test_v51_{gw_port}.log"),
+        WBAI_CONFIG=str(ROOT / f"test_v51_{gw_port}.json"),
         WBAI_HEAL_BUDGET="3",
     )
     gw_proc = subprocess.Popen(["node", str(GW_MJS)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -604,7 +608,7 @@ def test_live_gateway_v51_e2e() -> None:
         except Exception:
             gw_proc.kill()
         up_srv.shutdown()
-        for f in (ROOT / f"test_v51_{gw_port}.pid", ROOT / f"test_v51_{gw_port}.log"):
+        for f in (ROOT / f"test_v51_{gw_port}.pid", ROOT / f"test_v51_{gw_port}.log", ROOT / f"test_v51_{gw_port}.json"):
             if f.exists():
                 try:
                     f.unlink()
@@ -714,7 +718,7 @@ def test_live_gateway_v54_e2e() -> None:
     threading.Thread(target=up_srv.serve_forever, daemon=True).start()
     env = dict(os.environ, WBAI_GW_PORT=str(gw_port), WBAI_UPSTREAM=f"http://127.0.0.1:{up_port}",
                WBAI_PID=str(ROOT / f"test_v54_{gw_port}.pid"), WBAI_LOG=str(ROOT / f"test_v54_{gw_port}.log"),
-               WBAI_HEAL_BUDGET="3")
+               WBAI_CONFIG=str(ROOT / f"test_v54_{gw_port}.json"), WBAI_HEAL_BUDGET="3")
     gw_proc = subprocess.Popen(["node", str(GW_MJS)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         healthy = False
@@ -783,17 +787,18 @@ def test_live_gateway_v54_e2e() -> None:
         check("v5.4 E2E stats: tool-round heals counted, no upstream errors",
               st["toolRoundHealed"] >= 3 and st["healed"] >= 4 and st["errors"] == 0, str(st))
 
-        # v8.0 E2E: /__armor_config hot toggle + slim L1 checks
+        # v8.0/v8.2 E2E: /__armor_config hot toggle + reframeOnHeal check
         cfg_req = urllib.request.Request(
             f"http://127.0.0.1:{gw_port}/__armor_config",
-            data=json.dumps({"lockModel": True, "mode": "auto"}).encode("utf-8"),
+            data=json.dumps({"lockModel": True, "mode": "auto", "reframeOnHeal": False}).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
         with urllib.request.urlopen(cfg_req, timeout=5) as resp:
             cfg_res = json.loads(resp.read().decode("utf-8"))
-        check("v8.0 E2E: POST /__armor_config updates runtime config live",
-              cfg_res.get("ok") and cfg_res["config"]["lockModel"] is True and cfg_res["config"]["mode"] == "auto",
+        check("v8.2 E2E: POST /__armor_config updates runtime config & reframeOnHeal live",
+              cfg_res.get("ok") and cfg_res["config"]["lockModel"] is True
+              and cfg_res["config"]["mode"] == "auto" and cfg_res["config"]["reframeOnHeal"] is False,
               str(cfg_res))
     finally:
         gw_proc.terminate()
@@ -802,7 +807,7 @@ def test_live_gateway_v54_e2e() -> None:
         except Exception:
             gw_proc.kill()
         up_srv.shutdown()
-        for f in (ROOT / f"test_v54_{gw_port}.pid", ROOT / f"test_v54_{gw_port}.log"):
+        for f in (ROOT / f"test_v54_{gw_port}.pid", ROOT / f"test_v54_{gw_port}.log", ROOT / f"test_v54_{gw_port}.json"):
             if f.exists():
                 try:
                     f.unlink()

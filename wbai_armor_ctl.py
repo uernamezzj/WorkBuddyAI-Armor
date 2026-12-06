@@ -1096,7 +1096,13 @@ def check_status(install_root: Path, home_dir: Path) -> int:
 
 
 def apply_runtime_config(patch: dict) -> dict:
-    cur = {"lockModel": True, "mode": "auto", "decomposeMultiModule": True, "slimSystemContext": True}
+    cur = {
+        "lockModel": True,
+        "mode": "auto",
+        "decomposeMultiModule": True,
+        "slimSystemContext": True,
+        "reframeOnHeal": True,
+    }
     if CONFIG_FILE.is_file():
         try:
             cur.update(json.loads(CONFIG_FILE.read_text(encoding="utf-8")))
@@ -1138,6 +1144,7 @@ def main() -> int:
     ap.add_argument("--unlock-model", action="store_true", help="允许重试时兜底切换其他模型")
     ap.add_argument("--decompose", choices=("on", "off"), help="开关复合安全请求的网关拆单拼装")
     ap.add_argument("--slim", choices=("on", "off"), help="开关系统提示瘦身模式（on=瘦身，off=保留完整系统引导）")
+    ap.add_argument("--reframe", choices=("on", "off"), help="开关自愈重试阶段的词表替换（on=启用，off=原词直出不替换）")
     ap.add_argument("--config", action="store_true", help="查看当前网关运行配置")
     args = ap.parse_args()
 
@@ -1158,6 +1165,8 @@ def main() -> int:
         patch["decomposeMultiModule"] = (args.decompose == "on")
     if args.slim:
         patch["slimSystemContext"] = (args.slim == "on")
+    if args.reframe:
+        patch["reframeOnHeal"] = (args.reframe == "on")
     if patch or args.config:
         cfg = apply_runtime_config(patch)
         print("[CONFIG]", json.dumps(cfg, ensure_ascii=False))

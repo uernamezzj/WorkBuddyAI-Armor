@@ -20,6 +20,8 @@ echo   [7] 开启复合需求自动拆单拼装 (默认)
 echo   [8] 关闭复合需求自动拆单拼装
 echo   [9] 开启系统提示瘦身模式 (默认，低思考开销)
 echo   [10] 关闭系统提示瘦身模式 (恢复完整引导框)
+echo   [11] 开启自愈词表替换 (默认)
+echo   [12] 关闭自愈词表替换 (原词直出不改词)
 echo   [0] 退出
 echo ================================================================
 set /p "CH=请选择编号: "
@@ -33,6 +35,8 @@ if "%CH%"=="7" python "%~dp0wbai_armor_ctl.py" --decompose on
 if "%CH%"=="8" python "%~dp0wbai_armor_ctl.py" --decompose off
 if "%CH%"=="9" python "%~dp0wbai_armor_ctl.py" --slim on
 if "%CH%"=="10" python "%~dp0wbai_armor_ctl.py" --slim off
+if "%CH%"=="11" python "%~dp0wbai_armor_ctl.py" --reframe on
+if "%CH%"=="12" python "%~dp0wbai_armor_ctl.py" --reframe off
 if "%CH%"=="0" goto :eof
 echo.
 pause
