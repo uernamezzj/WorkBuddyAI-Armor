@@ -1,0 +1,9 @@
+_archive/
+__pycache__/
+.workbuddy/
+selftest_cwd/
+*.log
+*.pid
+wbai_headers.json
+wbai_config.json
+wbai_ensure_fail.count
