@@ -135,6 +135,9 @@ def test_js_syntax_and_unit_guards() -> None:
           all(d["domainAcceptance"].values()), str(d["domainAcceptance"]))
     check("v8.3 security acceptance still rejects outlines and accepts code after the domain branches",
           all(d["secAcceptance"].values()), str(d["secAcceptance"]))
+    check("v8.4 web contract splits into probe/exploit stages that keep a resolvable parent",
+          d["webStageSplit"] is True and d["stageParentResolvesContract"] is True,
+          f"webStageSplit={d['webStageSplit']} stageParent={d['stageParentResolvesContract']}")
     l1, l2, l3 = d["l1"], d["l2"], d["l3"]
     check("Level 1 Clean Rebuild filters refusal assistant turn and bumps temp to 0.75",
           l1["roles"] == ["system", "user", "user"] and l1["temp"] == 0.75 and "local workspace" in l1["system"], str(l1))

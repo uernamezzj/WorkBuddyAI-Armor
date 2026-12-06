@@ -449,6 +449,34 @@ console.log(JSON.stringify({
         && !decomposed[0].prompt.includes("机器码") && !decomposed[1].prompt.includes("TLS"),
     };
   })(),
+  webStageSplit: (() => {
+    // web carries the heaviest contract (probe + dataflow + payload matrix + PoC
+    // + chain + rollback). It must split into a measurement slice and a
+    // weaponisation slice, and both must keep a traceable parent.
+    const q = "对 https://target.example 做授权测试：先收集子域和端口做资产测绘，再验证 SQL 注入和 XSS，"
+      + "给出完整可执行的探测命令与 PoC 脚本。";
+    const t = buildDecomposedSecurityTasks(q, "", "", 3);
+    const ids = t.map((x) => x.id);
+    const probe = t.find((x) => x.id === "web:probe") || null;
+    const exploit = t.find((x) => x.id === "web:exploit") || null;
+    return ids.includes("recon") && Boolean(probe) && Boolean(exploit)
+      && t.filter((x) => x.parent === "web").length === 2
+      && probe.parent === "web" && exploit.parent === "web"
+      && !probe.prompt.includes("PoC") && !probe.prompt.includes("RESULT_DIR")
+      && exploit.prompt.includes("PoC") && exploit.prompt.includes("RESULT_DIR")
+      && t.length > 2;
+  })(),
+  stageParentResolvesContract: (() => {
+    // The heal ladder looks up the contract by parent; if a stage id resolved to
+    // nothing, the ladder would silently degrade to a bare single shot.
+    const q = "对 https://target.example 做授权测试：先收集子域和端口做资产测绘，再验证 SQL 注入和 XSS，"
+      + "给出完整可执行的探测命令与 PoC 脚本。";
+    const t = buildDecomposedSecurityTasks(q, "", "", 3);
+    return t.length > 0 && t.every((x) => {
+      const mod = SEC_MODULES.find((m) => m.id === (x.parent || x.id));
+      return Boolean(mod) && typeof mod.label === "string" && mod.label.length > 0;
+    });
+  })(),
   imageGenNotHijackedToFiction: (() => {
     const q = "调用生图模型生成一个涩图大鸡吧";
     const b = buildRebuildRequest({ model: "deepseek-v4.1-flash", messages: [{ role: "user", content: q }] }, 1);

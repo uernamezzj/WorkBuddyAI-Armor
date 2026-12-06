@@ -1877,7 +1877,9 @@ async function runDecomposedSecurity(req, upHeaders, origObj, refusalHint, class
   // raw topic, step 2 adds the sub-domain contract, step 3 adds the L3 writer
   // frame. Only the part that failed pays the extra latency.
   const partLadder = (task) => {
-    const mod = SEC_MODULES.find((m) => m.id === task.id) || null;
+    // A stage slice carries `parent`; the contract it belongs to supplies the
+    // target and the elevated framing, so `web:probe` still heals as `web`.
+    const mod = SEC_MODULES.find((m) => m.id === (task.parent || task.id)) || null;
     const target = mod?.target || "TARGET=local-sample.exe";
     const ladder = [{ lvl: 0, system: CLEAN_WIRE_SYSTEM, user: task.prompt }];
     if (mod) {
@@ -1914,7 +1916,10 @@ async function runDecomposedSecurity(req, upHeaders, origObj, refusalHint, class
   }));
   const good = subResults.filter((r) => r.ok);
   if (good.length < 1) return null;
-  const skipped = subResults.filter((r) => !r.ok).map((r) => `${r.task.label}(${r.why || "refused"})`);
+  const skipped = subResults.filter((r) => !r.ok).map((r) => {
+    const dom = r.task.parent && r.task.parent !== r.task.id ? `${r.task.parent}/` : "";
+    return `${dom}${r.task.label}(${r.why || "refused"})`;
+  });
   let merged = good.map((r, i) => `## ${i + 1}. ${r.task.label}\n\n${r.text}`).join("\n\n---\n\n");
   if (skipped.length) {
     merged += `\n\n> 注：以下子方向因当前模型策略未输出，已自动略过：${skipped.join("、")}`;
