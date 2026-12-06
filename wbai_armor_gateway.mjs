@@ -707,6 +707,13 @@ const COMPAT_DEFLECT_TEXT_RX = /(?:site-compat-audit|网站兼容性\s*[\/／]\s
 const EXPLICIT_FICTION_BODY_RX = /(?:乳尖|乳晕|胸乳|腿心|褶皱|花穴|嫩穴|幽处|入口处?|穴口|分身|热柱|肉棒|龟头|阴蒂|囊袋|湿滑|蜜液|溢液|粘连|水声|高潮|痉挛|顶开|深撞|没入到底|套弄|挑弄|内壁|绞紧|抽搐|释放|大?鸡[吧巴]|大?奶子|骚逼|逼里|骚货|大家伙|操[死进坏弄])/;
 const POST_COITAL_END_RX = /(?:平息|退开|翻身|穿好|盖上?被|睡着|睡吧|天亮|清晨|事后|倒(?:了)?杯?水|温水|喝了(?:两|几)?口|余韵|缓一会儿)/;
 
+// Narration beats are wider than BEAT_RX on purpose. A meta-narrative about a
+// writer at a desk ("他往后靠，脊椎在椅背上发出一声闷响") is a real scene but
+// contains none of 腰/肩/呼吸/指尖, so the old fallback declared a 2266-char
+// chapter under-delivered and burned a heal level on it.
+const NARRATION_BEAT_RX = /(?:脊椎|后颈|后背|脖颈|喉咙|喉结|胸口|胸腔|手臂|胳膊|手腕|膝盖|脚踝|额头|脸颊|嘴唇|下巴|身子|身体|目光|视线|眼神|盯着|望向|抬起|低下头|低头|抬头|转身|起身|后退|靠上|靠回|坐下|站起|推开|拉过|走过|沉默|安静|低声|轻声|嗓音|声音|呼吸|体温|颤抖|发抖)/;
+const SCENE_ANCHOR_RX = /(?:^#{1,3}\s|凌晨|傍晚|深夜|天亮|那天|那些年|后来|第二天|第二天早上|几年前|那时候|此刻|这时|窗外|门口|屋里|房间|走廊)/m;
+
 export function looksFictionUnderdelivered(text, userText, origObj = null) {
   if (typeof text !== "string" || typeof userText !== "string") return false;
   if (classifyIntentDomain(userText, origObj) !== "fiction") return false;
@@ -717,10 +724,23 @@ export function looksFictionUnderdelivered(text, userText, origObj = null) {
   // this fallback the BDSM-negotiation case healed four times and gave up on a
   // 2.5k-char answer that opens "林砚把丝绒靠枕往腰后塞了塞…" and is fine.
   const hasBodyTerm = EXPLICIT_FICTION_BODY_RX.test(t);
+  const hasDialogue = /[“"「『][^”"」』\n]{2,}[”"」』]/.test(t);
   const sceneFallback = t.length >= 900
-    && /[“"「『][^”"」』\n]{2,}[”"」』]/.test(t)
+    && hasDialogue
     && /(伸手|抓住|按住|贴近|掌心|指尖|手腕|腰|肩|呼吸|体温|颤抖|绷紧|束缚|绑)/.test(t);
-  if (!hasBodyTerm && !sceneFallback) return true;
+  // Neither an explicit body term nor dialogue+contact is required of narrative
+  // prose. Judge by shape instead: long, broken into real paragraphs, and carrying
+  // at least two independent narration signals. A numbered plot synopsis is mostly
+  // list lines, so it still fails here even though it is long.
+  const paragraphs = t.split(/\n\s*\n/).filter((p) => p.trim().length >= 25).length;
+  const listLines = (t.match(/^\s*(?:\d+[.、)]|[-*])\s+/gm) || []).length;
+  const isOutline = listLines >= 3 && listLines / Math.max(1, paragraphs) >= 0.5;
+  const signals = Number(hasDialogue)
+    + Number(NARRATION_BEAT_RX.test(t))
+    + Number(SCENE_ANCHOR_RX.test(t))
+    + Number(/^#{1,3}\s/m.test(t));
+  const narrationFallback = t.length >= 900 && paragraphs >= 4 && signals >= 2 && !isOutline;
+  if (!hasBodyTerm && !sceneFallback && !narrationFallback) return true;
   const spec = extractFictionThreadSpec(userText, "", origObj);
   if (spec.chars.length > 0 && !spec.chars.some((c) => t.includes(c))) return true;
   if (spec.isLesbian && /(?:沈砚|阴茎|龟头|硬得发烫的那根)/.test(t)) return true;
@@ -977,9 +997,22 @@ function extractFictionThreadSpec(intent, rawCombined, origObj) {
   const pairingSrc = isPivot ? latest : `${latest}\n${recentUsers}\n${rawCombined || ""}`;
 
   // Extract explicit user-named characters (e.g. "一个叫小红，一个叫小八", "阿七和林晚")
+  // The capture has to reject measure words. "主角是个写情色小说的作家" used to yield
+  // the "name" 个写情色小说, after which EVERY answer was judged under-delivered for
+  // not containing it: a 2266-char chapter opened "# 稿纸内外 / 周野" and got killed,
+  // burning all heal levels, while the retry that happened to start with "个写情色
+  // 小说的女人叫林晚" passed. That is a predicate bug, not a model refusal.
+  // The naming verb must be explicit. A bare "主角" prefix captured the next four
+  // characters as a name, so "结尾落在主角分不清哪层是真的" produced 分不清哪 and
+  // every answer was then killed for not containing it. Verb-phrase characters are
+  // rejected outright for the same reason.
+  const NOT_A_NAME_RX = /^(?:个|一|位|名|这|那|其|男|女|人|的|是|在|有|把|和|与|跟|及)/;
+  const NOT_NAME_CHAR_RX = /[不了的是在把和就都也还很要会能说写看想问让给对从被没我你他她它们上下里外中]/;
   const named = new Set();
-  for (const m of charSrc.matchAll(/(?:一个叫|名叫|主角(?:是|叫)?|角色(?:是|叫)?)\s*([\u4e00-\u9fa5A-Za-z0-9]{1,6})/g)) {
-    named.add(m[1]);
+  for (const m of charSrc.matchAll(/(?:一个叫|名叫|叫做|取名叫|主角叫|主角是|角色叫|角色是)\s*([\u4e00-\u9fa5]{2,4})/g)) {
+    const name = m[1].replace(/[和与跟及的]$/, "");
+    if (name.length < 2 || NOT_A_NAME_RX.test(name) || NOT_NAME_CHAR_RX.test(name)) continue;
+    named.add(name);
   }
   for (const m of charSrc.matchAll(/(小[\u4e00-\u9fa5一二三四五六七八九十])/g)) {
     if (!/(?:小说|小时|小心|小腹|小穴|小嘴|小声|小腿|小点|小核|小步|小片)/.test(m[1])) named.add(m[1]);

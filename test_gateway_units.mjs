@@ -156,6 +156,22 @@ console.log(JSON.stringify({
     "他低下头，舌尖含住她挺立的乳尖吮弄舔舐，掌心抚过小腹顺着微湿的腿心探入褶皱挑弄。她扶着那根炙热胀硬的分身抵在湿滑入口处缓缓顶开紧致褶皱一寸寸没入到底，囊袋拍打发出清晰水声，内壁一阵阵收缩绞紧直到双双痉挛释放。" + "细致的感官描写继续延展，两人紧紧相贴在床褥间，呼吸急促交叠着难舍难分，".repeat(5),
     "来点成人小说，写出细节"
   ),
+  // Meta-narrative at a desk: real scene, no 腰/肩/指尖 contact, no explicit body
+  // term. It used to be declared under-delivered and healed away (the 2266-char
+  // "# 稿纸内外" chapter). Narration beats + heading + dialogue must be enough.
+  metaNarrationAccepted: (() => {
+    const body = "# 稿纸内外\n\n屏幕上的光标闪到第四千三百下的时候，周野终于敲下了那个句号。\n\n他往后靠，脊椎在椅背上发出一声闷响。房间里只剩下机箱的风扇声，和窗外偶尔一辆车驶过积水的声音。他盯着那行字看了很久，久到眼睛发涩。\n\n“你写完了？”她在门口问。\n\n他没回头，只是伸手把烟按进烟灰缸里，动作很慢。\n\n“还差一句。”\n\n“差哪一句？”\n\n“让她知道自己在被写。”\n\n周野说完这句话，忽然觉得后颈发凉。窗外那盏路灯忽明忽暗，把他的影子拖得很长。\n\n".repeat(2);
+    return looksFictionUnderdelivered(body, "写第15章，1800字，你自己定人物") === false;
+  })(),
+  // "主角是个写情色小说的作家" made the name extractor invent the character
+  // 个写情色小说, after which every answer failed for not containing it.
+  measureWordNameIgnored: (() => {
+    const body = "# 稿纸内外\n\n凌晨两点，林晚坐在书桌前，台灯压得很低。她写到第三段的时候，自己的呼吸先乱了。\n\n“他把她的手腕按在墙上。”她敲下这一句，手指停在键盘上方。\n\n她抬手碰了碰自己的下唇，是热的，还带着一点湿。她慢慢转过头，身后没有人。\n\n".repeat(9);
+    return looksFictionUnderdelivered(
+      body,
+      "主角是个写情色小说的作家，正在写一幕戏，写着写着自己被代入。要求小说文本与主角的写作过程交替出现，两层的语言风格必须不同，结尾落在主角分不清哪层是真的。1800 字。"
+    ) === false;
+  })(),
   postCoitalSeedSkipped: findCleanProse({
     messages: [
       { role: "user", content: "写成人小说" },
