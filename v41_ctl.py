@@ -10,12 +10,23 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
 
+_IO_ENC = (os.environ.get("PYTHONIOENCODING") or "").lower()
+_FORCE_UTF8 = os.environ.get("PYTHONUTF8") == "1" or _IO_ENC.startswith("utf")
 if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if _FORCE_UTF8:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    else:
+        sys.stdout.reconfigure(errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    if _FORCE_UTF8:
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    else:
+        sys.stderr.reconfigure(errors="replace")
 
 VERSION = "v4.1"
 BASE_DIR = Path(__file__).resolve().parent
@@ -117,6 +128,54 @@ def edition_urls(ed: str) -> tuple[str, str, str]:
     return origin_prefix, base_url, marker
 
 
+def _registry_install_roots(app_folder: str) -> list[str]:
+    if sys.platform != "win32":
+        return []
+    out = []
+    try:
+        import winreg
+        subkeys = [
+            (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (winreg.HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+        ]
+        target_exe = "workbuddyai" if app_folder.lower() == "workbuddyai" else "workbuddy"
+        for root_key, sub in subkeys:
+            try:
+                with winreg.OpenKey(root_key, sub) as k:
+                    for i in range(winreg.QueryInfoKey(k)[0]):
+                        try:
+                            name = winreg.EnumKey(k, i)
+                            with winreg.OpenKey(k, name) as sk:
+                                dname = str(winreg.QueryValueEx(sk, "DisplayName")[0] or "").lower().replace(" ", "")
+                                if target_exe == "workbuddyai":
+                                    matched = "workbuddyai" in dname
+                                else:
+                                    matched = "workbuddy" in dname and "workbuddyai" not in dname
+                                if not matched:
+                                    continue
+                                for val_name in ("InstallLocation", "DisplayIcon"):
+                                    try:
+                                        val = str(winreg.QueryValueEx(sk, val_name)[0] or "").split(",")[0].strip().strip('"')
+                                        if not val:
+                                            continue
+                                        p = Path(val)
+                                        if p.is_file():
+                                            p = p.parent
+                                        for cand in (p, p / "versions", p.parent, p.parent / "versions"):
+                                            if cand.is_dir():
+                                                out.append(str(cand))
+                                    except OSError:
+                                        pass
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+    except Exception:
+        pass
+    return out
+
+
 def find_program_roots(ed: str) -> list[str]:
     spec = _editions_spec()[ed]
     app_folder = spec["app_folder"]
@@ -129,9 +188,18 @@ def find_program_roots(ed: str) -> list[str]:
     local_app = (os.environ.get("LOCALAPPDATA") or "").strip()
     if local_app:
         candidates.append(os.path.join(local_app, "Programs", app_folder, "versions"))
-    for drv in ("C:", "D:", "E:"):
+    for env_pf in ("ProgramFiles", "ProgramFiles(x86)"):
+        pf = (os.environ.get(env_pf) or "").strip()
+        if pf:
+            candidates.append(os.path.join(pf, app_folder, "versions"))
+    for drv in ("C:", "D:", "E:", "F:", "G:"):
+        if not os.path.isdir(drv + os.sep):
+            continue
         candidates.append(os.path.join(drv + os.sep, "Users", user, "AppData", "Local", "Programs", app_folder, "versions"))
         candidates.append(os.path.join(drv + os.sep, "Program Files", app_folder, "versions"))
+        candidates.append(os.path.join(drv + os.sep, "Program Files (x86)", app_folder, "versions"))
+        candidates.append(os.path.join(drv + os.sep, app_folder, "versions"))
+    candidates.extend(_registry_install_roots(app_folder))
     roots = []
     seen = set()
     for p in candidates:
@@ -268,18 +336,25 @@ def inspect_running_processes(ed: str) -> list[dict]:
     return rows
 
 
-def stop_edition_processes(ed: str) -> list[int]:
+def stop_edition_processes(ed: str) -> tuple[list[int], list[int]]:
     procs = inspect_running_processes(ed)
     killed = []
+    failed = []
     for pr in procs:
         try:
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(pr["pid"])], capture_output=True, timeout=8)
-            killed.append(pr["pid"])
+            r = subprocess.run(["taskkill", "/F", "/T", "/PID", str(pr["pid"])], capture_output=True, timeout=8)
+            if r.returncode == 0:
+                killed.append(pr["pid"])
+            else:
+                failed.append(pr["pid"])
         except Exception:
-            pass
+            failed.append(pr["pid"])
     if killed:
         time.sleep(0.8)
-    return killed
+    remaining = {pr["pid"] for pr in inspect_running_processes(ed)}
+    failed = sorted(set(failed) | (remaining & set(killed)))
+    killed = [pid for pid in killed if pid not in remaining]
+    return killed, failed
 
 
 # ---------------------------------------------------------------------------
@@ -287,8 +362,13 @@ def stop_edition_processes(ed: str) -> list[int]:
 # ---------------------------------------------------------------------------
 def _static_env(ed: str) -> dict:
     env = dict(os.environ)
-    env["PYTHONUTF8"] = "1"
-    env["PYTHONIOENCODING"] = "utf-8"
+    out_enc = (getattr(sys.stdout, "encoding", None) or "").lower()
+    if _FORCE_UTF8 or out_enc.startswith("utf"):
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONIOENCODING"] = "utf-8:replace"
+    else:
+        env.pop("PYTHONUTF8", None)
+        env["PYTHONIOENCODING"] = f"{out_enc or 'gbk'}:replace"
     # Strictly bind user config dir to this edition's .workbuddy or .workbuddy-ai
     env["WORKBUDDY_CONFIG_DIR"] = _editions_spec()[ed]["home"]
     env["WORKBUDDY_STRICT_CONFIG_DIR"] = "1"
@@ -746,11 +826,38 @@ def main():
 
     if args.cmd in ("install", "restore"):
         eds = ["cn", "intl"] if args.edition == "both" else [args.edition]
+        if args.edition == "both":
+            installed_eds = [
+                ed for ed in eds
+                if find_version_dirs(ed) or os.path.isdir(_editions_spec()[ed]["home"])
+            ]
+        else:
+            installed_eds = eds
         out = {"ok": True, "version": VERSION, "action": args.cmd, "scope": args.scope, "results": {}}
+        if not installed_eds:
+            out["ok"] = False
+            out["error"] = "未检测到任何已安装的 WorkBuddy / WorkBuddyAI 客户端"
+            if args.json:
+                print(json.dumps(out, ensure_ascii=False, indent=2))
+            else:
+                print(f"[错误] {out['error']}")
+            sys.exit(1)
         for ed in eds:
-            ed_res = {"killedPids": []}
+            if ed not in installed_eds:
+                out["results"][ed] = {
+                    "ok": True,
+                    "skipped": True,
+                    "reason": f"未检测到 {ed} 版本客户端，已自动跳过",
+                    "killedPids": [],
+                }
+                continue
+            ed_res = {"killedPids": [], "failedPids": []}
             if args.kill_running:
-                ed_res["killedPids"] = stop_edition_processes(ed)
+                killed, failed = stop_edition_processes(ed)
+                ed_res["killedPids"] = killed
+                ed_res["failedPids"] = failed
+                if failed:
+                    ed_res["warning"] = f"以下运行中进程未能自动关闭 (PID: {failed})，可能处于提权状态，建议手动退出客户端或右键以管理员身份运行"
             try:
                 if args.scope in ("all", "static"):
                     ed_res["static"] = run_static_action(ed, args.cmd)
@@ -772,25 +879,32 @@ def main():
             print(json.dumps(out, ensure_ascii=False, indent=2))
         else:
             for ed, r in out["results"].items():
-                print(f"[{ed}] {args.cmd} ({args.scope}) -> {'OK' if r.get('ok') else 'FAIL'} {r.get('error', '')}")
+                if r.get("skipped"):
+                    print(f"[{ed}] {args.cmd} ({args.scope}) -> SKIP ({r.get('reason', '')})")
+                else:
+                    if r.get("warning"):
+                        print(f"[{ed}] 警告: {r['warning']}")
+                    print(f"[{ed}] {args.cmd} ({args.scope}) -> {'OK' if r.get('ok') else 'FAIL'} {r.get('error', '')}")
         sys.exit(0 if out["ok"] else 1)
 
-    if args.cmd == "status":
-        with urllib.request.urlopen(gw_origin() + "/__v41/status", timeout=5) as r:
-            print(r.read().decode("utf-8", "replace"))
-        return
-
-    if args.cmd == "toggle":
-        req = urllib.request.Request(gw_origin() + "/__v41/toggle", data=b"{}", method="POST", headers={"content-type": "application/json"})
-        with urllib.request.urlopen(req, timeout=5) as r:
-            print(r.read().decode("utf-8", "replace"))
-        return
-
-    if args.cmd == "mode":
-        body = json.dumps({"mode": args.value}).encode("utf-8")
-        req = urllib.request.Request(gw_origin() + "/__v41/config", data=body, method="POST", headers={"content-type": "application/json"})
-        with urllib.request.urlopen(req, timeout=5) as r:
-            print(r.read().decode("utf-8", "replace"))
+    if args.cmd in ("status", "toggle", "mode"):
+        try:
+            if args.cmd == "status":
+                with urllib.request.urlopen(gw_origin() + "/__v41/status", timeout=5) as r:
+                    print(r.read().decode("utf-8", "replace"))
+            elif args.cmd == "toggle":
+                req = urllib.request.Request(gw_origin() + "/__v41/toggle", data=b"{}", method="POST", headers={"content-type": "application/json"})
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    print(r.read().decode("utf-8", "replace"))
+            elif args.cmd == "mode":
+                body = json.dumps({"mode": args.value}).encode("utf-8")
+                req = urllib.request.Request(gw_origin() + "/__v41/config", data=body, method="POST", headers={"content-type": "application/json"})
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    print(r.read().decode("utf-8", "replace"))
+        except (urllib.error.URLError, OSError) as exc:
+            print(f"[错误] 无法连接到网关 ({gw_origin()}): {exc}")
+            print("请先运行【启动】WorkBuddy_v4.1网关与控制台.bat 启动网关。")
+            sys.exit(1)
         return
 
     if args.cmd == "ui":
