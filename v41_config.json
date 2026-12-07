@@ -1,0 +1,20 @@
+{
+  "version": "v4.1",
+  "port": 18841,
+  "host": "127.0.0.1",
+  "upstream": "https://www.workbuddy.ai",
+  "cnUpstream": "https://www.workbuddy.cn",
+  "enabled": true,
+  "mode": "probe_replay",
+  "preset": "adaptive",
+  "injectMode": "preserve_v41",
+  "enableProbe": true,
+  "enableReplay": true,
+  "probeMaxChars": 300,
+  "decomposeMultiModule": true,
+  "lockModel": false,
+  "reframeAttempt0": false,
+  "reframeOnHeal": true,
+  "maxHealRounds": 4,
+  "enableFictionContinuation": true
+}

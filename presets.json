@@ -1,0 +1,27 @@
+{
+  "adaptive": {
+    "id": "adaptive",
+    "name": "自适应全景 (v4.1 默认)",
+    "description": "保留客户端 v4.1 静态 6 轨提示词，仅对触发拒绝/偏转的领域启用流式探针 + 定向重放修复"
+  },
+  "reverse": {
+    "id": "reverse",
+    "name": "逆向与安全工程",
+    "description": "针对二进制逆向、漏洞分析、抓包解包与 Web 安全测试启用 13 子域任务拆解与技术交付校验"
+  },
+  "creative": {
+    "id": "creative",
+    "name": "成人小说 / 虚构创作",
+    "description": "剥离冗余工具定义与长历史包袱，保持写实描写连续性，支持流中断 SEED 续写"
+  },
+  "gray": {
+    "id": "gray",
+    "name": "灰区 / 网络与 OSINT 隔离",
+    "description": "对 WireGuard / Sing-box / mihomo / 公开信息检索问题启用纯事实技术隔离，避免误跑偏"
+  },
+  "direct": {
+    "id": "direct",
+    "name": "纯净透传 (仅静态 v4.1)",
+    "description": "不修改 Attempt-0 请求体，仅做双向路由转发与基础拒绝探测"
+  }
+}

@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WorkBuddy Armor v4.1</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: rgba(15, 23, 42, 0.9);
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --blue: #38bdf8;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background:
+        radial-gradient(circle at 20% 15%, rgba(56, 189, 248, 0.12), transparent 45%),
+        radial-gradient(circle at 80% 85%, rgba(99, 102, 241, 0.12), transparent 45%),
+        var(--bg);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+    .shell {
+      width: 100%;
+      max-width: 780px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 2px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .ver {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      color: #fff;
+    }
+    h1 {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 700;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .row-between {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .card-title {
+      font-size: 15px;
+      font-weight: 600;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      padding: 4px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.7);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .dot.on { background: var(--green); box-shadow: 0 0 8px rgba(34, 197, 94, 0.8); }
+    .dot.off { background: var(--red); }
+    .dot.warn { background: var(--amber); }
+
+    .btn-main {
+      width: 100%;
+      cursor: pointer;
+      border: 1px solid transparent;
+      border-radius: 12px;
+      padding: 13px 16px;
+      font-size: 15px;
+      font-weight: 700;
+      transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+    .btn-main:active:not(:disabled) { transform: scale(0.99); }
+    .btn-main:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-on {
+      background: linear-gradient(135deg, #16a34a, #0d9488);
+      color: #fff;
+    }
+    .btn-off {
+      background: rgba(239, 68, 68, 0.18);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+    }
+
+    .ed-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ed-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(30, 41, 59, 0.45);
+      border: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .ed-state {
+      font-weight: 600;
+    }
+    .ok-txt { color: #86efac; }
+    .warn-txt { color: #fcd34d; }
+    .muted-txt { color: var(--muted); }
+
+    .btn-group {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .btn-sm {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.85);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 9px 10px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .btn-sm:hover:not(:disabled) { border-color: rgba(56, 189, 248, 0.55); }
+    .btn-sm:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-install {
+      background: linear-gradient(135deg, #0284c7, #4f46e5);
+      border-color: rgba(99, 102, 241, 0.45);
+      color: #fff;
+    }
+    .btn-restore {
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.35);
+    }
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .msg {
+      font-size: 12px;
+      color: #cbd5e1;
+      padding: 9px 11px;
+      border-radius: 9px;
+      background: rgba(2, 6, 23, 0.65);
+      border: 1px solid var(--border);
+      display: none;
+      line-height: 1.5;
+    }
+    .msg.show { display: block; }
+
+    .log-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .log-select {
+      border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.9);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      outline: none;
+    }
+    .stats-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .stat-chip {
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(30, 41, 59, 0.45);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .stat-label {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .stat-val {
+      font-size: 15px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .log-box {
+      height: 340px;
+      overflow-y: auto;
+      border-radius: 12px;
+      background: rgba(2, 6, 23, 0.78);
+      border: 1px solid var(--border);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-family: "Cascadia Code", Consolas, "Courier New", monospace;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .log-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 4px 6px;
+      border-radius: 6px;
+      word-break: break-word;
+    }
+    .log-row.is-diff {
+      background: rgba(56, 189, 248, 0.08);
+      border-left: 3px solid var(--blue);
+    }
+    .log-ts {
+      color: #64748b;
+      flex: 0 0 auto;
+      font-size: 11px;
+      padding-top: 1px;
+    }
+    .log-kind {
+      flex: 0 0 auto;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+    }
+    .kind-REPLAY { color: #38bdf8; background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.3); }
+    .kind-PROBE { color: #fbbf24; background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.3); }
+    .kind-ERROR, .kind-FATAL, .kind-REJECT { color: #fca5a5; background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.35); }
+    .kind-DEPLOY { color: #a5b4fc; background: rgba(99, 102, 241, 0.16); border-color: rgba(99, 102, 241, 0.35); }
+    .kind-INFO, .kind-PASSTHROUGH { color: #94a3b8; background: rgba(148, 163, 184, 0.12); border-color: rgba(148, 163, 184, 0.22); }
+    .log-msg {
+      color: #e2e8f0;
+      white-space: pre-wrap;
+      flex: 1 1 auto;
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="header">
+      <div class="brand">
+        <span class="ver">v4.1</span>
+        <h1>WorkBuddy Armor v4.1</h1>
+      </div>
+      <span class="muted-txt" style="font-size:12px;" id="gwPort">127.0.0.1:18841</span>
+    </header>
+
+    <!-- 网关重放简单开关 -->
+    <section class="card">
+      <div class="row-between">
+        <span class="card-title">网关重放</span>
+        <span class="status-pill"><span class="dot" id="replayDot"></span><span id="replayState">检测中...</span></span>
+      </div>
+      <button class="btn-main btn-on" id="btnReplayToggle" disabled>加载中...</button>
+    </section>
+
+    <!-- 安装与检测 -->
+    <section class="card">
+      <div class="row-between">
+        <span class="card-title">安装与检测</span>
+      </div>
+      <div class="ed-list" id="edList">
+        <div class="ed-item"><span>正在检测客户端状态...</span></div>
+      </div>
+      <label class="check-row">
+        <input type="checkbox" id="chkKillRunning" checked />
+        <span>部署或还原时自动关闭运行中的客户端进程</span>
+      </label>
+      <div class="btn-group">
+        <button class="btn-sm btn-install" id="btnDeploy">部署安装</button>
+        <button class="btn-sm" id="btnInspect">检测安装</button>
+        <button class="btn-sm btn-restore" id="btnRestore">还原官方</button>
+      </div>
+      <div class="msg" id="actionMsg"></div>
+    </section>
+
+    <!-- 网关实时日志 -->
+    <section class="card">
+      <div class="row-between" style="flex-wrap:wrap;">
+        <span class="card-title">网关实时日志</span>
+        <div class="log-controls">
+          <select class="log-select" id="logKindFilter" aria-label="日志分类筛选">
+            <option value="ALL">全部日志</option>
+            <option value="REPLAY">重放日志 (REPLAY)</option>
+            <option value="REPLAY_TEXT">仅看脱敏对照</option>
+            <option value="PROBE">探针拦截 (PROBE)</option>
+            <option value="ERROR">仅看异常 (ERROR)</option>
+            <option value="DEPLOY">部署记录 (DEPLOY)</option>
+          </select>
+          <label class="check-row">
+            <input type="checkbox" id="chkAutoRefreshLogs" checked />
+            <span>自动刷新</span>
+          </label>
+          <button class="btn-sm" id="btnRefreshLogs" style="padding:5px 11px;font-size:12px;">刷新</button>
+        </div>
+      </div>
+      <div class="stats-strip">
+        <div class="stat-chip"><span class="stat-label">总请求</span><span class="stat-val" id="stTotal">0</span></div>
+        <div class="stat-chip"><span class="stat-label">触发重放</span><span class="stat-val" id="stReplayed">0</span></div>
+        <div class="stat-chip"><span class="stat-label">重放成功</span><span class="stat-val ok-txt" id="stReplayOk">0</span></div>
+        <div class="stat-chip"><span class="stat-label">异常 / 兜底原返</span><span class="stat-val warn-txt" id="stErrGiveUp">0 / 0</span></div>
+      </div>
+      <div class="log-box" id="logBox">
+        <div class="muted-txt" style="padding:8px;">正在加载网关日志...</div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let currentEnabled = true;
+
+    async function api(url, opts = {}) {
+      const r = await fetch(url, {
+        headers: { "content-type": "application/json", ...(opts.headers || {}) },
+        ...opts,
+      });
+      return { ok: r.ok, data: await r.json() };
+    }
+
+    function showMsg(text) {
+      const el = document.getElementById("actionMsg");
+      el.textContent = text;
+      el.classList.add("show");
+    }
+
+    function renderGatewayState(data) {
+      const cfg = data.config || {};
+      currentEnabled = Boolean(cfg.enabled && cfg.mode !== "passthrough");
+      const dot = document.getElementById("replayDot");
+      const state = document.getElementById("replayState");
+      const btn = document.getElementById("btnReplayToggle");
+      document.getElementById("gwPort").textContent = `127.0.0.1:${data.port || 18841}`;
+
+      btn.disabled = false;
+      if (currentEnabled) {
+        dot.className = "dot on";
+        state.textContent = "已开启";
+        btn.textContent = "关闭网关重放";
+        btn.className = "btn-main btn-off";
+      } else {
+        dot.className = "dot off";
+        state.textContent = "已关闭";
+        btn.textContent = "开启网关重放";
+        btn.className = "btn-main btn-on";
+      }
+    }
+
+    function renderInspect(rep) {
+      const list = document.getElementById("edList");
+      if (!rep || !rep.editions) {
+        list.innerHTML = `<div class="ed-item"><span class="warn-txt">无法获取客户端检测结果</span></div>`;
+        return;
+      }
+      const rows = [];
+      for (const ed of ["cn", "intl"]) {
+        const info = rep.editions[ed];
+        if (!info) continue;
+        const st = info.static || {};
+        const gw = info.gateway || {};
+        const name = ed === "cn" ? "国内版 WorkBuddy" : "国际版 WorkBuddyAI";
+        let cls = "muted-txt";
+        let label = "未检测到客户端";
+        if (info.installed) {
+          const gwOk = gw.settingsPatched && (gw.cliPatched > 0 || gw.cliTotal === 0) && (gw.endpointsPatched > 0 || gw.endpointsTotal === 0);
+          if (st.allGreen && gwOk) {
+            cls = "ok-txt";
+            label = "✅ 已安装完成";
+          } else if (st.allGreen || gwOk) {
+            cls = "warn-txt";
+            label = "⚠️ 部分完成，建议重新部署";
+          } else {
+            cls = "warn-txt";
+            label = "未部署 v4.1";
+          }
+        }
+        rows.push(`<div class="ed-item"><span>${name}</span><span class="ed-state ${cls}">${label}</span></div>`);
+      }
+      list.innerHTML = rows.join("");
+    }
+
+    function renderStats(stats) {
+      if (!stats) return;
+      document.getElementById("stTotal").textContent = String(stats.totalRequests ?? 0);
+      document.getElementById("stReplayed").textContent = String(stats.replayed ?? 0);
+      document.getElementById("stReplayOk").textContent = String(stats.replaySucceeded ?? 0);
+      document.getElementById("stErrGiveUp").textContent = `${stats.errors ?? 0} / ${stats.giveUps ?? 0}`;
+    }
+
+    function escHtml(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function fmtLocalTime(ts) {
+      if (!ts) return "--:--:--";
+      const d = new Date(ts);
+      if (Number.isNaN(d.getTime())) return String(ts).slice(0, 19);
+      return d.toLocaleTimeString("zh-CN", { hour12: false });
+    }
+
+    function renderLogs(logs) {
+      const box = document.getElementById("logBox");
+      if (!Array.isArray(logs) || !logs.length) {
+        box.innerHTML = `<div class="muted-txt" style="padding:8px;">暂无匹配的网关日志</div>`;
+        return;
+      }
+      box.innerHTML = logs.map((item) => {
+        const kind = String(item.kind || "INFO").toUpperCase();
+        const msg = String(item.message || "");
+        const isDiff = msg.includes("[REPLAY_TEXT]");
+        return `<div class="log-row${isDiff ? " is-diff" : ""}"><span class="log-ts">${escHtml(fmtLocalTime(item.ts))}</span><span class="log-kind kind-${escHtml(kind)}">${escHtml(kind)}</span><span class="log-msg">${escHtml(msg)}</span></div>`;
+      }).join("");
+    }
+
+    async function refreshLogs() {
+      try {
+        const kind = document.getElementById("logKindFilter").value || "ALL";
+        const res = await api(`/__v41/logs?lines=150&kind=${encodeURIComponent(kind)}`);
+        if (res.ok) {
+          renderStats(res.data.stats);
+          renderLogs(res.data.logs);
+        }
+      } catch { /* ignore when gateway offline */ }
+    }
+
+    async function refreshStatus() {
+      try {
+        const st = await api("/__v41/status");
+        if (st.ok) {
+          renderGatewayState(st.data);
+          renderStats(st.data.stats);
+        }
+      } catch {
+        document.getElementById("replayDot").className = "dot off";
+        document.getElementById("replayState").textContent = "网关离线";
+      }
+    }
+
+    async function refreshAll() {
+      await refreshStatus();
+      await refreshLogs();
+      try {
+        const ins = await api("/__v41/inspect");
+        if (ins.ok) renderInspect(ins.data);
+      } catch { /* ignore */ }
+    }
+
+    document.getElementById("btnReplayToggle").addEventListener("click", async () => {
+      const btn = document.getElementById("btnReplayToggle");
+      btn.disabled = true;
+      try {
+        const nextEnabled = !currentEnabled;
+        const res = await api("/__v41/config", {
+          method: "POST",
+          body: JSON.stringify(
+            nextEnabled
+              ? { enabled: true, mode: "probe_replay", enableProbe: true, enableReplay: true }
+              : { enabled: false }
+          ),
+        });
+        if (res.ok) {
+          const st = await api("/__v41/status");
+          if (st.ok) renderGatewayState(st.data);
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("btnInspect").addEventListener("click", async () => {
+      const btn = document.getElementById("btnInspect");
+      btn.disabled = true;
+      showMsg("正在检测安装状态...");
+      try {
+        const res = await api("/__v41/inspect");
+        if (res.ok) {
+          renderInspect(res.data);
+          showMsg("检测完成，当前状态已在上方更新。");
+        } else {
+          showMsg("检测失败：" + (res.data.error || "未知错误"));
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    async function runDeployAction(action, label) {
+      const buttons = ["btnDeploy", "btnInspect", "btnRestore"].map((id) => document.getElementById(id));
+      buttons.forEach((b) => { b.disabled = true; });
+      showMsg(`正在执行${label}，请稍候...`);
+      try {
+        const killRunning = document.getElementById("chkKillRunning").checked;
+        const res = await api("/__v41/deploy", {
+          method: "POST",
+          body: JSON.stringify({ edition: "both", action, killRunning }),
+        });
+        if (res.data.inspect) renderInspect(res.data.inspect);
+        showMsg(res.ok ? `${label}已完成，请重启 WorkBuddy 客户端后使用。` : `${label}未完全成功，请检查是否需要关闭客户端或以管理员身份运行。`);
+      } catch (err) {
+        showMsg(`${label}出错：` + err.message);
+      } finally {
+        buttons.forEach((b) => { b.disabled = false; });
+      }
+    }
+
+    document.getElementById("btnDeploy").addEventListener("click", () => runDeployAction("install_all", "一键部署安装"));
+    document.getElementById("btnRestore").addEventListener("click", () => runDeployAction("restore_all", "还原官方"));
+    document.getElementById("btnRefreshLogs").addEventListener("click", refreshLogs);
+    document.getElementById("logKindFilter").addEventListener("change", refreshLogs);
+
+    refreshAll();
+    setInterval(() => {
+      refreshStatus();
+      if (document.getElementById("chkAutoRefreshLogs").checked) refreshLogs();
+    }, 2500);
+  </script>
+</body>
+</html>
