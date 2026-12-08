@@ -1,8 +1,10 @@
 # WorkBuddy Armor v4.1
 backups/
+_runtime/
 *.log
 *.tmp
 *.pid
+*.lock
 __pycache__/
 *.pyc
 node_modules/

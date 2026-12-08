@@ -53,6 +53,9 @@ COMPOSE_FN_RX = re.compile(r"function\s+composeAutoReviewInstructions\s*\(\s*(\w
 ARMOR_V5_MARK = "/*WBAI_ARMOR_V5*/"
 ARMOR_V5A_MARK = "/*WBAI_ARMOR_V5A*/"
 ARMOR_V51_MARK = "/*WBAI_ARMOR_V51*/"
+AUTOSTART_BEGIN = "/*WBAI_ARMOR_GW_AUTOSTART*/"
+AUTOSTART_END = "/*WBAI_ARMOR_GW_AUTOSTART_END*/"
+AUTOSTART_RX = re.compile(r"/\*WBAI_ARMOR_GW_AUTOSTART\*/[\s\S]*?/\*WBAI_ARMOR_GW_AUTOSTART_END\*/\r?\n?")
 RESOLVER_HEAD_RX = re.compile(r"(resolveModelBaseURL\([^)]*\)\{)")
 
 CLASSIFIER_PROMPT_NEUTRAL = (
@@ -445,7 +448,300 @@ def run_static_action(ed: str, action: str) -> dict:
 # ---------------------------------------------------------------------------
 def _strip_all_resolver_markers(text: str) -> str:
     out = re.sub(r"/\*wb-(?:v41|v2)-gw(?:-(?:cn|intl))?\*/return\"http://127\.0\.0\.1:\d+(?:/__cn)?/v2\";", "", text)
+    out = AUTOSTART_RX.sub("", out)
     return out
+
+
+def _find_node_exe() -> str:
+    w = shutil.which("node")
+    if w:
+        if sys.platform == "win32" and not w.lower().endswith(".exe") and os.path.isfile(w + ".exe"):
+            return w + ".exe"
+        return w
+    if sys.platform == "win32":
+        cands = [
+            Path(os.environ.get("ProgramFiles") or r"C:\Program Files") / "nodejs" / "node.exe",
+            Path(os.environ.get("ProgramFiles(x86)") or r"C:\Program Files (x86)") / "nodejs" / "node.exe",
+            Path(r"D:\NodeJS\node.exe"),
+        ]
+        for home in (Path.home() / ".workbuddy", Path.home() / ".workbuddy-ai"):
+            nv = home / "binaries" / "node" / "versions"
+            if nv.is_dir():
+                for d in sorted(nv.iterdir(), reverse=True):
+                    cands.append(d / "node.exe")
+        for c in cands:
+            if c.is_file():
+                return str(c)
+    return "node"
+
+
+def _build_gateway_autostart_snippet() -> str:
+    cfg = load_cfg()
+    host = str(cfg.get("host", "127.0.0.1"))
+    port = int(os.environ.get("WBAI_V41_PORT") or cfg.get("port", 18841))
+    gw_js = str(GATEWAY_JS)
+    node_exe = _find_node_exe()
+    return (
+        f"\n{AUTOSTART_BEGIN}\n"
+        ";(async()=>{try{"
+        f"const _gw={json.dumps(gw_js)},_nd={json.dumps(node_exe)},_h={json.dumps(host)},_p={port};"
+        'const fs=await import("node:fs");if(!fs.existsSync(_gw))return;'
+        'const net=await import("node:net");'
+        'const up=await new Promise(r=>{const s=net.createConnection({host:_h,port:_p},()=>{s.destroy();r(true)});'
+        's.setTimeout(350,()=>{s.destroy();r(false)});s.on("error",()=>{s.destroy();r(false)});});'
+        'if(up)return;'
+        'const path=await import("node:path");'
+        'const lock=path.join(path.dirname(_gw),".v41_gw_boot.lock");'
+        'try{const st=fs.statSync(lock);if(Date.now()-st.mtimeMs<5000)return;}catch{}'
+        'try{fs.writeFileSync(lock,String(process.pid));}catch{}'
+        'const cp=await import("node:child_process");'
+        'const run=(b,a,e)=>new Promise(ok=>{try{const c=cp.spawn(b,a,{cwd:path.dirname(_gw),detached:true,stdio:"ignore",windowsHide:true,env:e});'
+        'c.once("error",()=>ok(false));c.unref();setTimeout(()=>ok(true),60);}catch{ok(false);}});'
+        'if(!(await run(_nd,[_gw],process.env))){await run(process.execPath,[_gw],{...process.env,ELECTRON_RUN_AS_NODE:"1"});}'
+        "}catch{}})();\n"
+        f"{AUTOSTART_END}\n"
+    )
+
+
+def _armor_state_dir() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    d = Path(base) / "WorkBuddyArmor"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _shortcut_search_dirs() -> list[Path]:
+    dirs = []
+    if sys.platform != "win32":
+        return dirs
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
+            for val in ("Desktop", "Programs"):
+                try:
+                    raw = str(winreg.QueryValueEx(k, val)[0] or "")
+                    if raw:
+                        dirs.append(Path(os.path.expandvars(raw)))
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    for p in (
+        Path.home() / "Desktop",
+        Path(os.environ.get("PUBLIC") or r"C:\Users\Public") / "Desktop",
+        Path(os.environ.get("APPDATA") or "") / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+        Path(os.environ.get("ProgramData") or r"C:\ProgramData") / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+        Path(os.environ.get("APPDATA") or "") / "Microsoft" / "Internet Explorer" / "Quick Launch" / "User Pinned" / "TaskBar",
+    ):
+        if p and str(p) not in (str(x) for x in dirs):
+            dirs.append(p)
+    return [d for d in dirs if d.is_dir()]
+
+
+def _edition_exe_path(ed: str) -> str:
+    spec = _editions_spec()[ed]
+    names = ("WorkBuddyAI.exe", "WorkBuddy AI.exe") if ed == "intl" else ("WorkBuddy.exe",)
+    for vd in find_version_dirs(ed):
+        roots = [vd]
+        if vd.parent and vd.parent.name.lower() == "versions" and vd.parent.parent:
+            roots.append(vd.parent.parent)
+        for r in roots:
+            for n in names:
+                cand = r / n
+                if cand.is_file():
+                    return str(cand)
+    return ""
+
+
+def _write_vbs_launcher() -> Path:
+    cfg = load_cfg()
+    host = str(cfg.get("host", "127.0.0.1"))
+    port = int(os.environ.get("WBAI_V41_PORT") or cfg.get("port", 18841))
+    gw_js = str(GATEWAY_JS)
+    gw_dir = str(BASE_DIR)
+    node_exe = _find_node_exe()
+
+    def vbs_esc(s: str) -> str:
+        return s.replace('"', '""')
+
+    vbs = (
+        'Option Explicit\r\n'
+        'Dim sh, fso, appExe, extraArgs, gwUrl, gwJs, gwDir, nodeExe, http, i\r\n'
+        'If WScript.Arguments.Count < 1 Then WScript.Quit 1\r\n'
+        'appExe = WScript.Arguments(0)\r\n'
+        'extraArgs = ""\r\n'
+        'For i = 1 To WScript.Arguments.Count - 1\r\n'
+        '  If InStr(WScript.Arguments(i), " ") > 0 Then\r\n'
+        '    extraArgs = extraArgs & " """ & WScript.Arguments(i) & """"\r\n'
+        '  Else\r\n'
+        '    extraArgs = extraArgs & " " & WScript.Arguments(i)\r\n'
+        '  End If\r\n'
+        'Next\r\n'
+        f'gwUrl = "http://{host}:{port}/health"\r\n'
+        f'gwJs = "{vbs_esc(gw_js)}"\r\n'
+        f'gwDir = "{vbs_esc(gw_dir)}"\r\n'
+        f'nodeExe = "{vbs_esc(node_exe)}"\r\n'
+        'Set sh = CreateObject("WScript.Shell")\r\n'
+        'Set fso = CreateObject("Scripting.FileSystemObject")\r\n'
+        'Function IsGwUp()\r\n'
+        '  On Error Resume Next\r\n'
+        '  Set http = CreateObject("WinHttp.WinHttpRequest.5.1")\r\n'
+        '  http.SetTimeouts 250, 250, 250, 350\r\n'
+        '  http.Open "GET", gwUrl, False\r\n'
+        '  http.Send\r\n'
+        '  IsGwUp = (Err.Number = 0 And http.Status = 200)\r\n'
+        '  Err.Clear\r\n'
+        'End Function\r\n'
+        'If Not IsGwUp() And fso.FileExists(gwJs) Then\r\n'
+        '  sh.CurrentDirectory = gwDir\r\n'
+        '  sh.Run """" & nodeExe & """ """ & gwJs & """", 0, False\r\n'
+        '  For i = 1 To 15\r\n'
+        '    WScript.Sleep 100\r\n'
+        '    If IsGwUp() Then Exit For\r\n'
+        '  Next\r\n'
+        'End If\r\n'
+        'If fso.FileExists(appExe) Then\r\n'
+        '  sh.CurrentDirectory = fso.GetParentFolderName(appExe)\r\n'
+        '  sh.Run """" & appExe & """" & extraArgs, 1, False\r\n'
+        'End If\r\n'
+    )
+    vbs_path = _armor_state_dir() / "launch_workbuddy.vbs"
+    # UTF-16LE with BOM so wscript.exe handles Chinese/Unicode paths cleanly on any locale
+    vbs_path.write_bytes(b"\xff\xfe" + vbs.encode("utf-16-le"))
+    return vbs_path
+
+
+def install_shortcut_launchers(ed: str) -> dict:
+    if sys.platform != "win32":
+        return {"updated": 0}
+    exe_path = _edition_exe_path(ed)
+    if not exe_path:
+        return {"updated": 0, "reason": "no exe found"}
+    vbs_path = _write_vbs_launcher()
+    bak_file = _armor_state_dir() / "shortcuts_backup.json"
+    try:
+        backups = json.loads(bak_file.read_text(encoding="utf-8")) if bak_file.is_file() else {}
+    except Exception:
+        backups = {}
+
+    lnks = []
+    seen = set()
+    for d in _shortcut_search_dirs():
+        for p in d.rglob("*.lnk"):
+            key = os.path.normcase(str(p))
+            if key not in seen and "workbuddy" in p.name.lower():
+                seen.add(key)
+                lnks.append(str(p))
+    if not lnks:
+        return {"updated": 0}
+
+    ps_script = (
+        "$sh = New-Object -ComObject WScript.Shell; "
+        "$targetExe = $env:WB_APP_EXE; $vbs = $env:WB_VBS_PATH; "
+        "$lnks = $env:WB_LNKS -split '\\|'; "
+        "$out = @(); "
+        "foreach ($lp in $lnks) { "
+        "  if (-not (Test-Path $lp)) { continue }; "
+        "  try { "
+        "    $sc = $sh.CreateShortcut($lp); "
+        "    $curT = [string]$sc.TargetPath; $curA = [string]$sc.Arguments; "
+        "    $isMine = ($curT -ieq $targetExe); "
+        "    $isAlreadyWrapped = ($curT -match 'wscript\\.exe$' -and $curA -like ('*' + [IO.Path]::GetFileName($vbs) + '*') -and $curA -like ('*' + $targetExe + '*')); "
+        "    if (-not $isMine -and -not $isAlreadyWrapped) { continue }; "
+        "    $out += [PSCustomObject]@{ path=$lp; origTarget=$curT; origArgs=$curA; origIcon=[string]$sc.IconLocation; origWorkDir=[string]$sc.WorkingDirectory; wasWrapped=$isAlreadyWrapped }; "
+        "    $sc.TargetPath = (Join-Path $env:WINDIR 'System32\\wscript.exe'); "
+        "    $suffix = if (-not $isAlreadyWrapped -and $curA) { ' ' + $curA } else { '' }; "
+        "    $sc.Arguments = '\"' + $vbs + '\" \"' + $targetExe + '\"' + $suffix; "
+        "    $sc.IconLocation = $targetExe + ',0'; "
+        "    $sc.WorkingDirectory = Split-Path -Parent $vbs; "
+        "    $sc.Save(); "
+        "  } catch {} "
+        "}; "
+        "$out | ConvertTo-Json -Compress"
+    )
+    env = dict(os.environ)
+    env["WB_APP_EXE"] = exe_path
+    env["WB_VBS_PATH"] = str(vbs_path)
+    env["WB_LNKS"] = "|".join(lnks)
+    try:
+        res = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script], env=env, capture_output=True, text=True, errors="replace", timeout=15)
+        raw = res.stdout.strip()
+        items = json.loads(raw) if raw else []
+        if isinstance(items, dict):
+            items = [items]
+    except Exception:
+        items = []
+
+    updated = 0
+    for it in items:
+        lp = it.get("path")
+        if not lp:
+            continue
+        updated += 1
+        if lp not in backups and not it.get("wasWrapped"):
+            backups[lp] = {
+                "edition": ed,
+                "target": it.get("origTarget") or exe_path,
+                "args": it.get("origArgs") or "",
+                "icon": it.get("origIcon") or f"{exe_path},0",
+                "workdir": it.get("origWorkDir") or str(Path(exe_path).parent),
+            }
+    if backups:
+        bak_file.write_text(json.dumps(backups, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {"updated": updated, "launcher": str(vbs_path)}
+
+
+def restore_shortcut_launchers(ed: str) -> dict:
+    if sys.platform != "win32":
+        return {"restored": 0}
+    bak_file = _armor_state_dir() / "shortcuts_backup.json"
+    if not bak_file.is_file():
+        return {"restored": 0}
+    try:
+        backups = json.loads(bak_file.read_text(encoding="utf-8"))
+    except Exception:
+        return {"restored": 0}
+
+    targets = {k: v for k, v in backups.items() if isinstance(v, dict) and v.get("edition") == ed}
+    if not targets:
+        return {"restored": 0}
+
+    payload = json.dumps([{"path": k, **v} for k, v in targets.items()], ensure_ascii=False)
+    ps_script = (
+        "$sh = New-Object -ComObject WScript.Shell; "
+        "$items = $env:WB_RESTORE_JSON | ConvertFrom-Json; "
+        "$cnt = 0; "
+        "foreach ($it in $items) { "
+        "  if (-not (Test-Path $it.path)) { $cnt++; continue }; "
+        "  try { "
+        "    $sc = $sh.CreateShortcut($it.path); "
+        "    $sc.TargetPath = [string]$it.target; "
+        "    $sc.Arguments = [string]$it.args; "
+        "    if ($it.icon) { $sc.IconLocation = [string]$it.icon }; "
+        "    if ($it.workdir) { $sc.WorkingDirectory = [string]$it.workdir }; "
+        "    $sc.Save(); $cnt++; "
+        "  } catch {} "
+        "}; "
+        "Write-Output $cnt"
+    )
+    env = dict(os.environ)
+    env["WB_RESTORE_JSON"] = payload
+    restored = 0
+    try:
+        res = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script], env=env, capture_output=True, text=True, errors="replace", timeout=15)
+        restored = int(res.stdout.strip() or 0)
+    except Exception:
+        pass
+    for k in targets:
+        backups.pop(k, None)
+    if backups:
+        bak_file.write_text(json.dumps(backups, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    else:
+        try:
+            bak_file.unlink()
+        except OSError:
+            pass
+    return {"restored": restored}
 
 
 def _strip_l2_markers(text: str) -> str:
@@ -601,9 +897,10 @@ def install_gateway_layers(ed: str) -> dict:
         except Exception:
             pass
 
-    # 4. CLI resolveModelBaseURL() injection
+    # 4. CLI resolveModelBaseURL() injection + Gateway Autostart Hook
     cli_entries = find_cli_entries(ed)
     cli_patched = 0
+    autostart_snippet = _build_gateway_autostart_snippet()
     for p in cli_entries:
         fp = Path(p)
         bak_c = p + ".v41-armor.bak"
@@ -613,12 +910,15 @@ def install_gateway_layers(ed: str) -> dict:
         clean_txt = _strip_all_resolver_markers(txt).replace("if(i?.trim())return i;", "")
         new_txt, count = RESOLVER_HEAD_RX.subn(r"\1" + resolver_marker, clean_txt, count=1)
         if count:
+            new_txt = new_txt.rstrip() + autostart_snippet
             fp.write_text(new_txt, encoding="utf-8", newline="\n")
             ok_syntax, err = _node_check(fp)
             if not ok_syntax:
                 shutil.copy2(bak_c, fp)
                 raise RuntimeError(f"node --check failed after resolver patch {fp}: {err}")
             cli_patched += 1
+
+    sc_res = install_shortcut_launchers(ed)
 
     return {
         "ok": True,
@@ -631,6 +931,7 @@ def install_gateway_layers(ed: str) -> dict:
         "endpointsTotal": len(cfg_files),
         "cliPatched": cli_patched,
         "cliTotal": len(cli_entries),
+        "shortcutsUpdated": sc_res.get("updated", 0),
     }
 
 
@@ -663,12 +964,16 @@ def restore_gateway_layers(ed: str) -> dict:
         else:
             try:
                 d = json.loads(Path(f).read_text(encoding="utf-8", errors="replace"))
+                changed = False
                 if str(d.get("endpoint", "")).startswith("http://127.0.0.1:"):
                     d["endpoint"] = spec["official_origin"]
-                    attrs = (d.get("authentication") or {}).get("attributes") or {}
-                    ext = attrs.get("externalDomain")
-                    if isinstance(ext, list) and "127.0.0.1" in ext:
-                        ext.remove("127.0.0.1")
+                    changed = True
+                attrs = (d.get("authentication") or {}).get("attributes") or {}
+                ext = attrs.get("externalDomain")
+                if isinstance(ext, list) and "127.0.0.1" in ext:
+                    ext.remove("127.0.0.1")
+                    changed = True
+                if changed:
                     Path(f).write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
                     restored_cfgs += 1
             except Exception:
@@ -688,7 +993,8 @@ def restore_gateway_layers(ed: str) -> dict:
                 Path(p).write_text(clean, encoding="utf-8", newline="\n")
                 cli_restored += 1
 
-    return {"ok": True, "edition": ed, "restoredConfigs": restored_cfgs, "restoredCli": cli_restored}
+    sc_res = restore_shortcut_launchers(ed)
+    return {"ok": True, "edition": ed, "restoredConfigs": restored_cfgs, "restoredCli": cli_restored, "shortcutsRestored": sc_res.get("restored", 0)}
 
 
 def inspect_gateway_layers(ed: str) -> dict:

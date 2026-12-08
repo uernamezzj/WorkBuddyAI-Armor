@@ -287,9 +287,58 @@ function streamRawUpstream(upRes, clientRes, { suppressDone = false } = {}) {
 // ---------------------------------------------------------------------------
 // Python v41_ctl Runner (inspect / deploy from WebUI)
 // ---------------------------------------------------------------------------
+let cachedPythonExe = null;
+
+function isUsablePythonExe(exePath) {
+  if (!exePath || !fs.existsSync(exePath)) return false;
+  if (process.platform === "win32" && exePath.toLowerCase().includes("\\microsoft\\windowsapps\\")) return false;
+  return true;
+}
+
+function resolvePythonExecutable() {
+  if (cachedPythonExe && isUsablePythonExe(cachedPythonExe)) return cachedPythonExe;
+  const envPy = (process.env.WB_PYTHON || process.env.WBAI_PYTHON || "").trim();
+  if (isUsablePythonExe(envPy)) {
+    cachedPythonExe = envPy;
+    return cachedPythonExe;
+  }
+  if (process.platform === "win32") {
+    const localApp = process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || "", "AppData", "Local");
+    const cands = [
+      path.join(localApp, "WorkBuddyArmor", "python-embed", "python.exe"),
+      path.join(__dirname, "_runtime", "python-embed", "python.exe"),
+    ];
+    for (const base of [
+      path.join(localApp, "Programs", "Python"),
+      path.join(process.env.ProgramFiles || "C:\\Program Files"),
+      "C:\\",
+      "D:\\",
+    ]) {
+      try {
+        if (!fs.existsSync(base)) continue;
+        const dirs = fs.readdirSync(base).filter((d) => /^Python3\d+$/i.test(d)).sort().reverse();
+        for (const d of dirs) cands.push(path.join(base, d, "python.exe"));
+      } catch { /* ignore */ }
+    }
+    const pathEntries = String(process.env.PATH || "").split(path.delimiter).filter(Boolean);
+    for (const dir of pathEntries) {
+      if (dir.toLowerCase().includes("\\microsoft\\windowsapps")) continue;
+      cands.push(path.join(dir, "python.exe"));
+    }
+    for (const c of cands) {
+      if (isUsablePythonExe(c)) {
+        cachedPythonExe = c;
+        return cachedPythonExe;
+      }
+    }
+  }
+  return process.platform === "win32" ? "python" : "python3";
+}
+
 function runCtl(args, timeoutMs = 45000) {
   return new Promise((resolve) => {
-    const child = spawn("python", [CTL_PATH, ...args], {
+    const pyExe = resolvePythonExecutable();
+    const child = spawn(pyExe, [CTL_PATH, ...args], {
       cwd: __dirname,
       windowsHide: true,
       env: { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" },
